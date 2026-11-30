@@ -9,9 +9,9 @@ audio visualiser — with no ads and no browser tab running in the background.
 
 > Rustym is an unofficial third-party client. It is not affiliated with or endorsed by Google or YouTube.
 
+**##Screenshot
+**<img width="1904" height="1010" alt="image" src="https://github.com/user-attachments/assets/0840085d-6180-40f3-94e6-f175dbad078e" />
 
-##Video
-> https://github.com/user-attachments/assets/a5ff3fed-c07a-489b-a2b5-977bb3afadeb
 
 
 ## Features
