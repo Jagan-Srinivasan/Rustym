@@ -8,8 +8,12 @@ to get your liked songs and playlists, search for anything, build local playlist
 audio visualiser — with no ads and no browser tab running in the background.
 
 > Rustym is an unofficial third-party client. It is not affiliated with or endorsed by Google or YouTube.
+
+
 ##Video
 > https://github.com/user-attachments/assets/a5ff3fed-c07a-489b-a2b5-977bb3afadeb
+
+
 ## Features
 
 - Ad-free playback of YouTube Music tracks via mpv + yt-dlp; **pure-Rust YouTube Music client** (no Python)
