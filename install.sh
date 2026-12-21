@@ -216,15 +216,17 @@ fi
 pkill -x ytm 2>/dev/null || true
 rm -f "$HOME/.local/bin/ytm" "$HOME/.local/share/applications/ytm.desktop" "$HOME/.local/share/icons/hicolor/scalable/apps/ytm.svg"
 
+# Install the canonical sidebar logo artwork (and its directly scaled variants) for all sizes.
 $SUDO_INST install -Dm644 packaging/rustym.svg "$ICONS/rustym.svg"
-# PNG fallback for desktops/panels that cannot render SVG (rare, but e.g. some LXQt/IceWM setups)
-if have rsvg-convert; then
-    for s in 48 128 256; do
-        d=$ICON_ROOT/${s}x${s}/apps
-        $SUDO_INST mkdir -p "$d"
-        rsvg-convert -w $s -h $s packaging/rustym.svg | $SUDO_INST tee "$d/rustym.png" >/dev/null
-    done
-fi
+for s in 16 22 24 32 48 64 128 256 512; do
+    d=$ICON_ROOT/${s}x${s}/apps
+    $SUDO_INST mkdir -p "$d"
+    if [ -f "packaging/icons/rustym-${s}.png" ]; then
+        $SUDO_INST install -Dm644 "packaging/icons/rustym-${s}.png" "$d/rustym.png"
+    fi
+done
+# Keep the legacy 128px fallback name in sync.
+$SUDO_INST install -Dm644 packaging/icons/rustym-128.png "$ICON_ROOT/128x128/apps/rustym.png"
 
 # Desktop entry: absolute Exec path, so it works even when ~/.local/bin is not on the launcher's PATH.
 sed "s|@BIN@|$BIN|g" packaging/rustym.desktop.in | $SUDO_INST tee "$APPS/rustym.desktop" >/dev/null
