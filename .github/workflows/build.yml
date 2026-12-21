@@ -203,3 +203,37 @@ jobs:
             --json assets --jq '[.assets[].name]'
         env:
           GH_TOKEN: ${{ github.token }}
+
+
+  # ---------- Windows ----------
+  windows:
+    name: Build Windows binary
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust (stable)
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustc --version
+
+      - name: Install mpv (vcpkg)
+        run: |
+          vcpkg install mpv:x64-windows
+          echo "MPV_LIBRARY_DIR=$env:VCPKG_INSTALLATION_ROOT\installed\x64-windows\lib" >> $env:GITHUB_ENV
+          echo "MPV_NO_PKG_CONFIG=1" >> $env:GITHUB_ENV
+
+      - name: Build (release)
+        run: cargo build --release --bin rustym --no-default-features --features mpris
+
+      - name: Collect artifact
+        run: |
+          mkdir dist
+          copy target\release\rustym.exe dist\
+          ls dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rustym-windows
+          path: dist/*
