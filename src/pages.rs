@@ -36,37 +36,26 @@ pub(crate) fn play_pill(th: Theme, label: &str) -> egui::Button<'static> {
         .min_size(Vec2::new(0.0, 38.0))
 }
 
-/// Play / Pause pill for the Now Playing hero, with a FIXED width so toggling
-/// playback never reflows the hero action row.
-pub(crate) fn play_pause_pill(_ui: &egui::Ui, th: Theme, playing: bool) -> egui::Button<'static> {
-    let glyph = if playing { ic::PAUSE } else { ic::PLAY };
-    let label = if playing { "Pause" } else { "Play" };
-    egui::Button::new(icon_text(glyph, label, 14.5, on_accent(th)))
-        .fill(th.accent)
-        .rounding(24.0)
-        .min_size(Vec2::new(138.0, 46.0))
-}
-
 /// Material 3 tonal icon button (heart / lyrics / vinyl / visualiser / add / queue).
 /// `glyph` is a Material Icons code point.
 fn ring_btn(ui: &mut egui::Ui, th: Theme, glyph: &str, active: bool) -> egui::Response {
-    let (rect, resp) = ui.allocate_exact_size(Vec2::splat(46.0), Sense::click());
+    let (rect, resp) = ui.allocate_exact_size(Vec2::splat(36.0), Sense::click());
     let k = anim_bool(ui, resp.id.with("h"), resp.hovered());
     let ak = anim_bool(ui, resp.id.with("a"), active);
     let press = anim_bool(ui, resp.id.with("p"), resp.is_pointer_button_down_on());
     let p = ui.painter().clone();
     let c = rect.center();
     let fill = lerp_col(lerp_col(th.card2, lerp_col(th.card2, th.text, 0.08), k), th.accent, ak);
-    p.circle_filled(c, 23.0, fill);
+    p.circle_filled(c, 18.0, fill);
     if ak < 0.99 {
-        p.circle_stroke(c, 23.0, Stroke::new(1.0_f32, lerp_col(outline(th), th.accent, ak)));
+        p.circle_stroke(c, 18.0, Stroke::new(1.0_f32, lerp_col(outline(th), th.accent, ak)));
     }
     if press > 0.01 {
-        p.circle_filled(c, 23.0, th.text.gamma_multiply(0.06 * press * (1.0 - ak)));
+        p.circle_filled(c, 18.0, th.text.gamma_multiply(0.06 * press * (1.0 - ak)));
     }
     let col = lerp_col(lerp_col(th.dim2, th.text, k), on_accent(th), ak);
-    p.text(c, Align2::CENTER_CENTER, glyph, icon_font(22.0), col);
-    ripple(ui, &resp, rect, 23.0, th.accent);
+    p.text(c, Align2::CENTER_CENTER, glyph, icon_font(18.0), col);
+    ripple(ui, &resp, rect, 18.0, th.accent);
     if resp.hovered() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
     }
@@ -865,10 +854,11 @@ impl Rustym {
                         let p = ui.painter().clone();
                         let clip = Rect::from_min_max(Pos2::new(img.right() + 10.0, rect.top()), Pos2::new(rect.right() - 108.0, rect.bottom()));
                         let pc = p.with_clip_rect(clip);
+                        let title = shown_title(&self.cfg, t);
                         pc.text(
                             Pos2::new(img.right() + 10.0, rect.center().y - 9.0),
                             Align2::LEFT_CENTER,
-                            &t.title,
+                            &title,
                             FontId::proportional(13.5),
                             if now { th.accent } else { th.text },
                         );
@@ -1069,7 +1059,7 @@ impl Rustym {
                 ui.label(RichText::new("Songs").font(bold_id(18.0)).color(th.text));
                 ui.add_space(4.0);
                 for (i, t) in self.sres.songs.iter().take(n).enumerate() {
-                    track_row(ui, th, t, i, "sr", cur.as_deref(), false, &self.liked_ids, &mut act);
+                    track_row(ui, th, t, i, "sr", self.cfg.clean_titles, cur.as_deref(), false, &self.liked_ids, &mut act);
                 }
             }
             for (title, list) in [("Albums", &self.sres.albums), ("Artists", &self.sres.artists), ("Playlists", &self.sres.playlists)] {
@@ -1182,7 +1172,7 @@ impl Rustym {
                         if !d.tracks.is_empty() {
                             ui.label(RichText::new("Top songs").font(bold_id(18.0)).color(th.text));
                             for (i, t) in d.tracks.iter().take(10).enumerate() {
-                                track_row(ui, th, t, i, "ar", cur.as_deref(), false, &self.liked_ids, &mut act);
+                                track_row(ui, th, t, i, "ar", self.cfg.clean_titles, cur.as_deref(), false, &self.liked_ids, &mut act);
                             }
                         }
                         for (si, shelf) in d.shelves.iter().enumerate() {
@@ -1202,7 +1192,7 @@ impl Rustym {
                         ui.add_space(24.0);
                     });
                 } else {
-                    act = draw_tracks(ui, th, &d.tracks, cur.as_deref(), self.yt_removable(), &self.liked_ids);
+                    act = draw_tracks(ui, th, &d.tracks, cur.as_deref(), self.yt_removable(), &self.liked_ids, self.cfg.clean_titles);
                 }
             }
         }
@@ -1382,7 +1372,7 @@ impl Rustym {
                 ui.label(RichText::new(label).font(bold_id(18.0)).color(th.text));
                 for (i, t) in tracks.iter().enumerate() {
                     let mut a: Option<Act> = None;
-                    track_row(ui, th, t, i, &format!("h{gi}"), cur.as_deref(), false, &self.liked_ids, &mut a);
+                    track_row(ui, th, t, i, &format!("h{gi}"), self.cfg.clean_titles, cur.as_deref(), false, &self.liked_ids, &mut a);
                     if let Some(a) = a {
                         picked = Some((tracks.clone(), a));
                     }
@@ -1444,7 +1434,7 @@ impl Rustym {
             let list: Vec<Track> = top.iter().map(|s| s.track.clone()).collect();
             for (i, t) in list.iter().enumerate() {
                 let mut a: Option<Act> = None;
-                track_row(ui, th, t, i, "st", cur.as_deref(), false, &self.liked_ids, &mut a);
+                track_row(ui, th, t, i, "st", self.cfg.clean_titles, cur.as_deref(), false, &self.liked_ids, &mut a);
                 if let Some(a) = a {
                     picked = Some((list.clone(), a));
                 }
@@ -1518,7 +1508,7 @@ impl Rustym {
         }
         self.tracks = self.local_tracks.clone();
         let cur = self.snap.current.as_ref().map(|c| c.id.clone());
-        let act = draw_tracks(ui, th, &self.local_tracks, cur.as_deref(), false, &self.liked_ids);
+        let act = draw_tracks(ui, th, &self.local_tracks, cur.as_deref(), false, &self.liked_ids, self.cfg.clean_titles);
         self.handle_act(act, None);
     }
 
@@ -1593,8 +1583,15 @@ impl Rustym {
                         ui.label(RichText::new("NOW PLAYING").font(bold_id(11.0)).color(th.accent));
                     });
                     ui.add_space(10.0);
-                    // Title and artist wrap so long names are never cut off.
-                    ui.add(egui::Label::new(RichText::new(&t.title).font(serif_id(36.0)).color(th.text)));
+                    // Title is limited to two lines, with an ellipsis after that.
+                    let title_job = {
+                        let w = ui.available_width().max(80.0);
+                        let mut job = egui::text::LayoutJob::simple(shown_title(&s.cfg, &t), serif_id(36.0), th.text, w);
+                        job.wrap.max_rows = 2;
+                        job.wrap.overflow_character = Some('…');
+                        job
+                    };
+                    ui.add(egui::Label::new(title_job));
                     ui.add_space(8.0);
                     ui.add(egui::Label::new(RichText::new(&t.artist).font(serif_italic_id(19.0)).color(th.dim2)));
                     ui.add_space(14.0);
@@ -1605,25 +1602,18 @@ impl Rustym {
                             ui.label(icon_text(ic::FAVORITE, "Liked", 13.0, th.accent));
                         }
                         if !t.album.is_empty() {
-                            ui.label(RichText::new(&t.album).size(13.0).color(th.dim));
+                            let album = if s.cfg.clean_titles { lyrics::clean_title(&t.album) } else { t.album.clone() };
+                            ui.label(RichText::new(album).size(13.0).color(th.dim));
                         }
                     });
                     ui.add_space(16.0);
-                    // Primary actions: filled Play pill + circular Like.
-                    ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = 10.0;
-                        if ui.add(play_pause_pill(ui, th, playing)).clicked() {
-                            let _ = s.cmd.send(Cmd::Toggle);
-                        }
+                    // Actions: one compact row of tonal icon buttons.
+                    ui.horizontal_wrapped(|ui| {
+                        ui.spacing_mut().item_spacing.x = 6.0;
                         let like_icon = if liked { ic::FAVORITE } else { ic::FAVORITE_BORDER };
                         if ring_btn(ui, th, like_icon, liked).on_hover_text(if liked { "Unlike" } else { "Like" }).clicked() && t.local.is_empty() {
                             s.toggle_like(&t);
                         }
-                    });
-                    ui.add_space(10.0);
-                    // Secondary actions: one even row of tonal icon buttons.
-                    ui.horizontal_wrapped(|ui| {
-                        ui.spacing_mut().item_spacing.x = 8.0;
                         if ring_btn(ui, th, ic::LYRICS, lyrics_shown).on_hover_text("Lyrics").clicked() {
                             s.lyrics_enabled = !lyrics_shown;
                             s.cfg.auto_show_lyrics = s.lyrics_enabled;
@@ -1643,7 +1633,7 @@ impl Rustym {
                             s.show_queue = !s.show_queue;
                         }
                     });
-                    ui.add_space(14.0);
+                    ui.add_space(18.0);
                     // Status anchored to the bottom of the column when the card is
                     // expanded, so no dead space is left under the actions.
                     if expanded_height {
@@ -1679,7 +1669,10 @@ impl Rustym {
                             glow_art(ui, th, &t.id, art, playing);
                         });
                         ui.add_space(18.0);
-                        ui.allocate_ui_with_layout(Vec2::new(info_width, column_height), Layout::top_down(Align::Min), |ui| {
+                        // Let the info column grow with wrapped titles so the
+                        // actions and status never spill out of the card.
+                        let info_h = if expanded_height { column_height } else { 0.0 };
+                        ui.allocate_ui_with_layout(Vec2::new(info_width, info_h), Layout::top_down(Align::Min), |ui| {
                             info_column(ui, self, column_height);
                         });
                         ui.add_space(12.0);
@@ -1723,7 +1716,8 @@ impl Rustym {
                             glow_art(ui, th, &t.id, art, playing);
                         });
                         ui.add_space(18.0);
-                        ui.allocate_ui_with_layout(Vec2::new(info_width, art_side), Layout::top_down(Align::Min), |ui| {
+                        let info_h = if expanded_height { art_side } else { 0.0 };
+                        ui.allocate_ui_with_layout(Vec2::new(info_width, info_h), Layout::top_down(Align::Min), |ui| {
                             info_column(ui, self, art_side);
                         });
                     });

@@ -146,6 +146,13 @@ pub struct Config {
     /// Lyrics clock offset in milliseconds (positive = lyrics appear earlier).
     pub lyrics_offset: i32,
     pub local_dirs: Vec<String>,
+    /// Show the song name only, without YouTube video title noise.
+    #[serde(default = "default_true")]
+    pub clean_titles: bool,
+}
+
+fn default_true() -> bool {
+    true
 }
 
 impl Default for Config {
@@ -177,6 +184,7 @@ impl Default for Config {
             autoplay: true,
             lyrics_offset: 0,
             local_dirs: vec!["~/Music".to_string()],
+            clean_titles: true,
         }
     }
 }

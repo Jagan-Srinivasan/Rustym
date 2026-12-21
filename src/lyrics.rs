@@ -31,7 +31,9 @@ pub fn clean_title(t: &str) -> String {
             _ => {}
         }
     }
-    let out = out.split(" - ").next().unwrap_or("").trim().to_string();
+    let out = out.split(" | ").next().unwrap_or("").trim();
+    let out = out.split(" - ").next().unwrap_or("").trim();
+    let out = out.strip_suffix("- Topic").unwrap_or(out).trim().to_string();
     if out.is_empty() {
         t.trim().to_string()
     } else {

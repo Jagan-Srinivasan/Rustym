@@ -633,6 +633,15 @@ fn mix_card(ui: &mut egui::Ui, th: Theme, title: &str, sub: &str, c1: Color32, c
     resp
 }
 
+/// Title shown in the UI. "Short titles" strips YouTube video title noise.
+fn shown_title(cfg: &Config, t: &Track) -> String {
+    if cfg.clean_titles && t.local.is_empty() {
+        lyrics::clean_title(&t.title)
+    } else {
+        t.title.clone()
+    }
+}
+
 /// First `n` characters of a name, with "…" when it was cut.
 fn short_name(s: &str, n: usize) -> String {
     if s.chars().count() <= n {
@@ -837,34 +846,34 @@ fn bar(ui: &mut egui::Ui, th: Theme, frac: f32, width: f32) -> egui::Response {
 
 /// Material 3 navigation drawer item: pill indicator, icon and label.
 fn nav_item(ui: &mut egui::Ui, th: Theme, icon: Glyph, label: &str, active: bool) -> egui::Response {
-    let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 52.0), Sense::click());
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 44.0), Sense::click());
     let k = anim_bool(ui, resp.id.with("h"), resp.hovered());
     let ak = anim_bool(ui, resp.id.with("a"), active);
     let press = anim_bool(ui, resp.id.with("p"), resp.is_pointer_button_down_on());
     let p = ui.painter().clone();
-    let pill = rect.shrink2(Vec2::new(0.0, 4.0));
+    let pill = rect.shrink2(Vec2::new(0.0, 3.0));
     if ak > 0.01 {
-        p.rect_filled(pill, 26.0, th.accent.gamma_multiply(0.18 * ak));
+        p.rect_filled(pill, 22.0, th.accent.gamma_multiply(0.18 * ak));
     }
     if k > 0.01 || press > 0.01 {
-        p.rect_filled(pill, 26.0, th.text.gamma_multiply((0.07 * k + 0.05 * press) * (1.0 - ak)));
+        p.rect_filled(pill, 22.0, th.text.gamma_multiply((0.07 * k + 0.05 * press) * (1.0 - ak)));
     }
     let col = if active { th.accent } else { lerp_col(th.dim2, th.text, k) };
     p.text(
-        Pos2::new(rect.left() + 26.0, rect.center().y),
+        Pos2::new(rect.left() + 23.0, rect.center().y),
         Align2::CENTER_CENTER,
         glyph_char(icon),
-        icon_font(22.0 * (1.0 + 0.06 * ak)),
+        icon_font(21.0 * (1.0 + 0.06 * ak)),
         col,
     );
     p.text(
-        Pos2::new(rect.left() + 50.0, rect.center().y),
+        Pos2::new(rect.left() + 44.0, rect.center().y),
         Align2::LEFT_CENTER,
         label,
-        medium_id(14.5),
+        medium_id(13.5),
         if active { th.text } else { lerp_col(th.dim2, th.text, k) },
     );
-    ripple(ui, &resp, pill, 26.0, th.accent);
+    ripple(ui, &resp, pill, 22.0, th.accent);
     if resp.hovered() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
     }
@@ -1302,12 +1311,14 @@ fn track_row(
     t: &Track,
     i: usize,
     salt: &str,
+    clean: bool,
     cur: Option<&str>,
     removable: bool,
     liked: &HashSet<String>,
     act: &mut Option<Act>,
 ) {
     let row_h = 64.0;
+    let title = if clean && t.local.is_empty() { lyrics::clean_title(&t.title) } else { t.title.clone() };
     ui.push_id((salt, i), |ui| {
         let playing = cur == Some(t.id.as_str());
         let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), row_h), Sense::click());
@@ -1332,7 +1343,7 @@ fn track_row(
         pc.text(
             Pos2::new(tx, rect.center().y - 10.0),
             Align2::LEFT_CENTER,
-            &t.title,
+            &title,
             medium_id(15.0),
             if playing { th.accent } else { th.text },
         );
@@ -1421,7 +1432,7 @@ fn track_row(
     });
 }
 
-fn draw_tracks(ui: &mut egui::Ui, th: Theme, tracks: &[Track], cur: Option<&str>, removable: bool, liked: &HashSet<String>) -> Option<Act> {
+fn draw_tracks(ui: &mut egui::Ui, th: Theme, tracks: &[Track], cur: Option<&str>, removable: bool, liked: &HashSet<String>, clean_titles: bool) -> Option<Act> {
     let row_h = 64.0;
     let mut act: Option<Act> = None;
     egui::ScrollArea::vertical()
@@ -1429,7 +1440,7 @@ fn draw_tracks(ui: &mut egui::Ui, th: Theme, tracks: &[Track], cur: Option<&str>
         .show_rows(ui, row_h, tracks.len(), |ui, range| {
             ui.spacing_mut().item_spacing.y = 4.0;
             for i in range {
-                track_row(ui, th, &tracks[i], i, "tr", cur, removable, liked, &mut act);
+                track_row(ui, th, &tracks[i], i, "tr", clean_titles, cur, removable, liked, &mut act);
             }
         });
     act
@@ -2315,21 +2326,21 @@ impl Rustym {
     fn sidebar(&mut self, ctx: &egui::Context) {
         let th = self.theme;
         egui::SidePanel::left("side")
-            .exact_width(240.0)
+            .exact_width(200.0)
             .resizable(false)
-            .frame(egui::Frame::none().fill(th.panel).inner_margin(Margin::symmetric(16.0, 20.0)))
+            .frame(egui::Frame::none().fill(th.panel).inner_margin(Margin::symmetric(12.0, 14.0)))
             .show(ctx, |ui| {
                 // Brand: Material icon badge + wordmark.
                 ui.horizontal(|ui| {
-                    let (r, _) = ui.allocate_exact_size(Vec2::splat(38.0), Sense::hover());
+                    let (r, _) = ui.allocate_exact_size(Vec2::splat(34.0), Sense::hover());
                     let p = ui.painter();
-                    soft_shadow(p, Rect::from_center_size(r.center(), Vec2::splat(30.0)), 19.0, 70, 3.0, 8.0);
-                    p.circle_filled(r.center(), 19.0, th.accent);
-                    p.text(r.center(), Align2::CENTER_CENTER, ic::NOTE, icon_font(22.0), on_accent(th));
-                    ui.add_space(4.0);
+                    soft_shadow(p, Rect::from_center_size(r.center(), Vec2::splat(26.0)), 17.0, 70, 3.0, 8.0);
+                    p.circle_filled(r.center(), 17.0, th.accent);
+                    p.text(r.center(), Align2::CENTER_CENTER, ic::NOTE, icon_font(20.0), on_accent(th));
+                    ui.add_space(2.0);
                     ui.vertical(|ui| {
                         ui.spacing_mut().item_spacing.y = 0.0;
-                        ui.label(RichText::new("Rustym").font(bold_id(20.0)).color(th.text));
+                        ui.label(RichText::new("Rustym").font(bold_id(18.0)).color(th.text));
                         ui.label(RichText::new("YouTube Music").size(11.0).color(th.dim));
                     });
                 });
@@ -2394,34 +2405,34 @@ impl Rustym {
                         let name = self.cfg.playlists[i].name.clone();
                         let first_id = self.cfg.playlists[i].tracks.first().map(|t| t.id.clone());
                         let active = matches!(self.view, View::Playlist(v) if v == i);
-                        let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 44.0), Sense::click());
+                        let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 38.0), Sense::click());
                         let k = anim_bool(ui, resp.id.with("h"), resp.hovered());
                         let ak = anim_bool(ui, resp.id.with("a"), active);
                         let p = ui.painter().clone();
                         let shape = rect.shrink2(Vec2::new(0.0, 2.0));
                         if ak > 0.01 {
-                            p.rect_filled(shape, 22.0, th.accent.gamma_multiply(0.18 * ak));
+                            p.rect_filled(shape, 19.0, th.accent.gamma_multiply(0.18 * ak));
                         }
                         if k > 0.01 {
-                            p.rect_filled(shape, 22.0, th.text.gamma_multiply(0.07 * k));
+                            p.rect_filled(shape, 19.0, th.text.gamma_multiply(0.07 * k));
                         }
-                        let img = Rect::from_min_size(Pos2::new(shape.left() + 8.0, shape.center().y - 15.0), Vec2::splat(30.0));
+                        let img = Rect::from_min_size(Pos2::new(shape.left() + 7.0, shape.center().y - 13.0), Vec2::splat(26.0));
                         match &first_id {
-                            Some(id) => thumb(ui, id, img, 8.0),
+                            Some(id) => thumb(ui, id, img, 7.0),
                             None => {
-                                p.rect_filled(img, 8.0, th.card2);
-                                p.text(img.center(), Align2::CENTER_CENTER, ic::NOTE, icon_font(16.0), th.dim);
+                                p.rect_filled(img, 7.0, th.card2);
+                                p.text(img.center(), Align2::CENTER_CENTER, ic::NOTE, icon_font(15.0), th.dim);
                             }
                         }
                         let p = ui.painter().clone();
                         p.text(
-                            Pos2::new(img.right() + 10.0, rect.center().y),
+                            Pos2::new(img.right() + 9.0, rect.center().y),
                             Align2::LEFT_CENTER,
-                            short_name(&name, 18),
-                            medium_id(13.5),
+                            short_name(&name, 16),
+                            medium_id(13.0),
                             if active { th.text } else { lerp_col(th.dim2, th.text, k) },
                         );
-                        ripple(ui, &resp, shape, 22.0, th.accent);
+                        ripple(ui, &resp, shape, 19.0, th.accent);
                         if resp.clicked() {
                             self.back.clear();
                             self.go(ctx, View::Playlist(i));
@@ -2495,6 +2506,7 @@ impl Rustym {
                     Stroke::new(1.0_f32, lerp_col(th.panel, th.text, 0.12)),
                 );
                 let cur = self.snap.current.clone();
+                let cur_title = cur.as_ref().map(|t| shown_title(&self.cfg, t)).unwrap_or_default();
                 // Three justified columns on the card: track info on the left,
                 // transport in the middle of the window, sound controls on the right.
                 let win_cx = ui.ctx().screen_rect().center().x;
@@ -2544,7 +2556,7 @@ impl Rustym {
                             ui.spacing_mut().item_spacing.y = 2.0;
                             // Long titles scroll like a marquee instead of truncating.
                             let tf = medium_id(15.0);
-                            let title_w = ui.fonts(|f| f.layout_no_wrap(t.title.clone(), tf.clone(), Color32::WHITE).rect.width());
+                            let title_w = ui.fonts(|f| f.layout_no_wrap(cur_title.clone(), tf.clone(), Color32::WHITE).rect.width());
                             let scroll = title_w > info_w - 2.0;
                             let (tr, tresp) = ui.allocate_exact_size(Vec2::new(info_w, 19.0), Sense::click());
                             let p = ui.painter().with_clip_rect(tr);
@@ -2552,10 +2564,10 @@ impl Rustym {
                                 let gap = 40.0;
                                 let time = ui.input(|i| i.time) as f32;
                                 let off = (time * 32.0) % (title_w + gap);
-                                p.text(Pos2::new(tr.left() - off, tr.center().y), Align2::LEFT_CENTER, &t.title, tf.clone(), th.text);
-                                p.text(Pos2::new(tr.left() - off + title_w + gap, tr.center().y), Align2::LEFT_CENTER, &t.title, tf, th.text);
+                                p.text(Pos2::new(tr.left() - off, tr.center().y), Align2::LEFT_CENTER, &cur_title, tf.clone(), th.text);
+                                p.text(Pos2::new(tr.left() - off + title_w + gap, tr.center().y), Align2::LEFT_CENTER, &cur_title, tf, th.text);
                             } else {
-                                p.text(Pos2::new(tr.left(), tr.center().y), Align2::LEFT_CENTER, &t.title, tf, th.text);
+                                p.text(Pos2::new(tr.left(), tr.center().y), Align2::LEFT_CENTER, &cur_title, tf, th.text);
                             }
                             if tresp.on_hover_text(&t.title).clicked() {
                                 want_now = true;
@@ -3041,7 +3053,7 @@ impl Rustym {
             return;
         }
         let cur = self.snap.current.as_ref().map(|c| c.id.clone());
-        let act = draw_tracks(ui, th, &self.tracks, cur.as_deref(), self.yt_removable(), &self.liked_ids);
+        let act = draw_tracks(ui, th, &self.tracks, cur.as_deref(), self.yt_removable(), &self.liked_ids, self.cfg.clean_titles);
         self.handle_act(act, None);
     }
 
@@ -3092,7 +3104,7 @@ impl Rustym {
             return;
         }
         let cur = self.snap.current.as_ref().map(|c| c.id.clone());
-        let act = draw_tracks(ui, th, &self.tracks, cur.as_deref(), self.yt_removable(), &self.liked_ids);
+        let act = draw_tracks(ui, th, &self.tracks, cur.as_deref(), self.yt_removable(), &self.liked_ids, self.cfg.clean_titles);
         self.handle_act(act, None);
     }
 
@@ -3162,7 +3174,7 @@ impl Rustym {
         });
         ui.add_space(12.0);
         let cur = self.snap.current.as_ref().map(|c| c.id.clone());
-        let act = draw_tracks(ui, th, &self.tracks, cur.as_deref(), self.yt_removable(), &self.liked_ids);
+        let act = draw_tracks(ui, th, &self.tracks, cur.as_deref(), self.yt_removable(), &self.liked_ids, self.cfg.clean_titles);
         self.handle_act(act, None);
     }
 
@@ -3352,7 +3364,7 @@ impl Rustym {
             return;
         }
         let cur = self.snap.current.as_ref().map(|c| c.id.clone());
-        let act = draw_tracks(ui, th, &self.cfg.playlists[i].tracks, cur.as_deref(), true, &self.liked_ids);
+        let act = draw_tracks(ui, th, &self.cfg.playlists[i].tracks, cur.as_deref(), true, &self.liked_ids, self.cfg.clean_titles);
         self.handle_act(act, Some(i));
     }
 
@@ -3660,6 +3672,9 @@ impl Rustym {
 
             // ---------- Interface & window ----------
             Self::settings_group(ui, th, "Interface & window", |ui| {
+                if Self::settings_toggle(ui, th, &mut self.cfg.clean_titles, "Short song titles", "Show the song name only. It removes “(Official Video)”, “- Artist” and other YouTube video title noise.") {
+                    self.cfg.save();
+                }
                 if Self::settings_toggle(ui, th, &mut self.cfg.auto_show_lyrics, "Keep Lyrics enabled on startup", "The Lyrics button also updates this preference.") {
                     self.lyrics_enabled = self.cfg.auto_show_lyrics;
                     self.cfg.save();
