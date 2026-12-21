@@ -218,11 +218,18 @@ jobs:
           rustup default stable
           rustc --version
 
-      - name: Install mpv (vcpkg)
+      - name: Download libmpv (shinchiro)
         run: |
-          vcpkg install mpv:x64-windows
-          echo "MPV_LIBRARY_DIR=$env:VCPKG_INSTALLATION_ROOT\installed\x64-windows\lib" >> $env:GITHUB_ENV
+          $dir = "$env:RUNNER_TEMP\mpv"
+          New-Item -ItemType Directory -Force -Path $dir | Out-Null
+          Set-Location $dir
+          gh release download --repo shinchiro/mpv-winbuild-cmake --pattern 'mpv-dev-x86_64-*.7z'
+          7z x -y (Get-ChildItem -Filter 'mpv-dev-x86_64-*.7z' | Select-Object -First 1).FullName
+          echo "MPV_LIBRARY_DIR=$dir" >> $env:GITHUB_ENV
           echo "MPV_NO_PKG_CONFIG=1" >> $env:GITHUB_ENV
+          Get-ChildItem $dir
+        env:
+          GH_TOKEN: ${{ github.token }}
 
       - name: Build (release)
         run: cargo build --release --bin rustym --no-default-features --features mpris
@@ -231,6 +238,7 @@ jobs:
         run: |
           mkdir dist
           copy target\release\rustym.exe dist\
+          copy "$env:RUNNER_TEMP\mpv\libmpv-2.dll" dist\
           ls dist
 
       - uses: actions/upload-artifact@v4
