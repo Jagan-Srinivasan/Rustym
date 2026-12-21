@@ -2964,8 +2964,8 @@ impl Rustym {
             _ => self.greeting.clone(),
         };
         egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-            // ---- Material You hero banner ----
-            let hero_h = 196.0;
+            // ---- Material You hero banner (compact) ----
+            let hero_h = 132.0;
             let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), hero_h), Sense::hover());
             rounded_gradient(ui.painter(), rect, 28.0, th.accent, lerp_col(th.accent, th.bg, 0.58));
             let p = ui.painter();
@@ -2975,21 +2975,21 @@ impl Rustym {
             p.circle_stroke(Pos2::new(rect.right() - 120.0 + drift, rect.center().y), 150.0, Stroke::new(1.5_f32, Color32::from_white_alpha(34)));
             p.circle_filled(Pos2::new(rect.right() - 58.0 - drift2, rect.top() + 44.0), 22.0, Color32::from_white_alpha(28));
             p.circle_filled(Pos2::new(rect.right() - 228.0 + drift2, rect.bottom() - 26.0), 11.0, Color32::from_white_alpha(28));
-            let inner = rect.shrink2(Vec2::new(32.0, 24.0));
+            let inner = rect.shrink2(Vec2::new(24.0, 16.0));
             ui.allocate_new_ui(UiBuilder::new().max_rect(inner), |ui| {
                 ui.set_width((inner.width() - 230.0).max(300.0));
                 ui.spacing_mut().item_spacing.y = 4.0;
                 ui.with_layout(Layout::top_down(Align::LEFT), |ui| {
                     ui.label(RichText::new("WELCOME BACK").font(bold_id(11.0)).color(Color32::from_white_alpha(190)));
-                    ui.label(RichText::new(&greet).font(bold_id(34.0)).color(Color32::WHITE));
-                    ui.label(RichText::new("Ad-free music, exactly the way you like it.").size(14.0).color(Color32::from_white_alpha(225)));
+                    ui.label(RichText::new(&greet).font(bold_id(24.0)).color(Color32::WHITE));
+                    ui.label(RichText::new("Ad-free music, exactly the way you like it.").size(12.5).color(Color32::from_white_alpha(225)));
                     ui.add_space(12.0);
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = 10.0;
                         let play_btn = egui::Button::new(icon_text(ic::PLAY, "Play trending", 14.5, Color32::from_rgb(24, 18, 22)))
                             .fill(Color32::WHITE)
                             .rounding(22.0)
-                            .min_size(Vec2::new(168.0, 44.0));
+                            .min_size(Vec2::new(132.0, 36.0));
                         if ui.add(play_btn).clicked() && !self.trending.is_empty() {
                             play = Some((self.trending.clone(), 0));
                         }
@@ -2998,7 +2998,7 @@ impl Rustym {
                                 .fill(Color32::from_white_alpha(34))
                                 .stroke(Stroke::new(1.0_f32, Color32::from_white_alpha(80)))
                                 .rounding(22.0)
-                                .min_size(Vec2::new(200.0, 44.0));
+                                .min_size(Vec2::new(160.0, 36.0));
                             if ui.add(btn).clicked() {
                                 login = true;
                             }
