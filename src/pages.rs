@@ -1016,7 +1016,8 @@ impl Rustym {
                 })
                 .inner_margin(Margin::symmetric(6.0, 6.0))
                 .show(ui, |ui| {
-                    ui.set_width(ui.available_width().min(600.0));
+                    let dw = (ui.available_width() - 156.0).min(900.0).max(240.0);
+                    ui.set_width(dw);
                     if self.sug_loading && self.suggestions.is_empty() {
                         ui.horizontal(|ui| {
                             spin(ui, th);
@@ -1027,16 +1028,17 @@ impl Rustym {
                     for (i, s) in self.suggestions.iter().enumerate() {
                         let highlighted = self.sug_sel == Some(i);
                         let bg = if highlighted { th.card } else { Color32::TRANSPARENT };
-                        let r = ui.add_sized(
-                            [ui.available_width(), 32.0],
-                            egui::Button::new(icon_text(ic::SEARCH, s, 13.5, th.text))
-                                .fill(bg)
-                                .rounding(10.0),
-                        );
-                        if r.hovered() {
+                        let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 32.0), Sense::click());
+                        if highlighted || resp.hovered() {
+                            ui.painter().rect_filled(rect, 10.0, bg);
+                        }
+                        let p = ui.painter().clone();
+                        p.text(rect.left_center() + Vec2::new(10.0, 0.0), Align2::LEFT_CENTER, ic::SEARCH, icon_font(14.0), th.dim);
+                        p.text(rect.left_center() + Vec2::new(30.0, 0.0), Align2::LEFT_CENTER, s, FontId::proportional(13.5), th.text);
+                        if resp.hovered() {
                             ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
                         }
-                        if r.clicked() {
+                        if resp.clicked() {
                             pick = Some(s.clone());
                         }
                     }
