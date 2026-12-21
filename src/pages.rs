@@ -1529,7 +1529,13 @@ impl Rustym {
         //  * the lyrics panel when lyrics are enabled and found (or being found),
         //  * the vinyl again whenever the user presses the vinyl ring button.
         let lyrics_ready = self.lyrics.as_ref().map_or(false, |l| !l.synced.is_empty() || !l.plain.trim().is_empty());
-        let show_lyrics_pane = wide && lyrics_shown && (lyrics_ready || self.lyrics_loading);
+        // Keep the lyrics card visible (showing "not found") when a search for
+        // this track finished without any lyrics, instead of silently hiding it.
+        let lyrics_not_found = !self.lyrics_loading
+            && self.lyrics.is_none()
+            && !self.lyrics_err.is_empty()
+            && self.lyrics_for == t.id;
+        let show_lyrics_pane = wide && lyrics_shown && (lyrics_ready || self.lyrics_loading || lyrics_not_found);
         let show_vinyl_pane = wide && (!show_lyrics_pane || self.vinyl_open);
 
         // When the visualiser is hidden, use the full vertical space left by the
@@ -1880,7 +1886,7 @@ impl Rustym {
                 ui.label(RichText::new(&l.plain).size(16.0).color(th.text));
             }
             None => {
-                let msg = if self.lyrics_err.is_empty() { "No lyrics yet." } else { self.lyrics_err.as_str() };
+                let msg = if self.lyrics_err.is_empty() { "Lyrics not found." } else { self.lyrics_err.as_str() };
                 ui.label(RichText::new(msg).color(th.dim));
             }
         }
