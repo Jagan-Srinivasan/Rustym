@@ -248,7 +248,7 @@ jobs:
           $mpv = "$dir\mpv"
           New-Item -ItemType Directory -Force -Path $mpv | Out-Null
           gh release download --repo shinchiro/mpv-winbuild-cmake --pattern 'mpv-x86_64-*.7z' --dir $mpv
-          7z x -y (Get-ChildItem -Filter "$mpv\mpv-x86_64-*.7z" | Select-Object -First 1).FullName -o"$mpv"
+          7z x -y (Get-ChildItem -Path $mpv -Filter 'mpv-x86_64-*.7z' | Select-Object -First 1).FullName -o"$mpv"
           Get-ChildItem $dir
         env:
           GH_TOKEN: ${{ github.token }}
