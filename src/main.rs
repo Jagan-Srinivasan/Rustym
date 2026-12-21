@@ -542,7 +542,7 @@ fn ellipsis_text(p: &egui::Painter, pos: Pos2, text: &str, font: FontId, color: 
 
 /// UV rectangle that crops an image of `img` pixels so it *covers* a box of `boxs` without
 /// stretching (centre crop).
-fn cover_uv(img: Vec2, boxs: Vec2) -> Rect {
+pub(crate) fn cover_uv(img: Vec2, boxs: Vec2) -> Rect {
     if img.x <= 0.0 || img.y <= 0.0 || boxs.x <= 0.0 || boxs.y <= 0.0 {
         return Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0));
     }
@@ -811,7 +811,7 @@ fn thumb(ui: &egui::Ui, source: &str, rect: Rect, radius: f32) {
     // Limusic-style thumbnail handling: rewrite Google image URLs to the size
     // the slot actually renders, and prefer maxresdefault for large i.ytimg
     // video thumbs.
-    let (url, crop) = if source.starts_with("http") {
+    let url = if source.starts_with("http") {
         // i.ytimg.com video thumbnail: prefer the 1280x720 file for large slots.
         let vid = source
             .strip_prefix("https://i.ytimg.com/vi/")
@@ -820,34 +820,37 @@ fn thumb(ui: &egui::Ui, source: &str, rect: Rect, radius: f32) {
             .filter(|id| id.len() == 11);
         if let Some(v) = vid {
             if px >= 720 {
-                (format!("https://i.ytimg.com/vi/{v}/maxresdefault.jpg"), true)
+                format!("https://i.ytimg.com/vi/{v}/maxresdefault.jpg")
             } else if px <= 200 {
-                (format!("https://i.ytimg.com/vi/{v}/mqdefault.jpg"), true)
+                format!("https://i.ytimg.com/vi/{v}/mqdefault.jpg")
             } else {
-                (format!("https://i.ytimg.com/vi/{v}/hqdefault.jpg"), true)
+                format!("https://i.ytimg.com/vi/{v}/hqdefault.jpg")
             }
         } else {
             // googleusercontent-style URLs carry the size in the URL; rewrite it.
-            let rewritten = rewrite_thumb_size(source, px.max(1));
-            let is_ytimg = rewritten.contains("i.ytimg.com");
-            (rewritten, is_ytimg)
+            rewrite_thumb_size(source, px.max(1))
         }
     } else {
         // Treat as a YouTube video id.
         let variant = if px <= 200 { "mqdefault.jpg" } else if px >= 720 { "maxresdefault.jpg" } else { "hqdefault.jpg" };
-        (format!("https://i.ytimg.com/vi/{source}/{variant}"), true)
+        format!("https://i.ytimg.com/vi/{source}/{variant}")
     };
 
-    let uv = if crop {
-        Rect::from_min_max(Pos2::new(0.21875, 0.0), Pos2::new(0.78125, 1.0))
+    // Cover the whole slot: centre-crop the source to the slot's aspect ratio so
+    // there is no letterboxing, black padding or stretching, regardless of the
+    // source image's own aspect ratio.
+    let img = egui::Image::new(ImageSource::Uri(url.clone().into()));
+    // YouTube's 4:3 thumbnails (hqdefault/sddefault/default) carry black bars
+    // above and below the 16:9 frame; crop those out too before covering.
+    let uv = if url.contains("hqdefault") || url.contains("sddefault") || url.ends_with("default.jpg") {
+        Rect::from_min_max(Pos2::new(0.21875, 0.125), Pos2::new(0.78125, 0.875))
     } else {
-        Rect::from_min_max(Pos2::new(0.0, 0.0), Pos2::new(1.0, 1.0))
+        match img.load_for_size(ui.ctx(), rect.size()) {
+            Ok(egui::load::TexturePoll::Ready { texture }) => cover_uv(texture.size, rect.size()),
+            _ => Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
+        }
     };
-    egui::Image::new(ImageSource::Uri(url.into()))
-        .uv(uv)
-        .fit_to_exact_size(rect.size())
-        .rounding(radius)
-        .paint_at(ui, rect);
+    img.uv(uv).fit_to_exact_size(rect.size()).rounding(radius).paint_at(ui, rect);
 }
 
 fn rewrite_thumb_size(url: &str, px: u32) -> String {
@@ -4439,7 +4442,7 @@ launcher or desktop keybinding on X11 and Wayland alike.";
 
 /// Load the application icon (pink circle + music note) from the bundled PNG.
 fn load_app_icon() -> Option<egui::IconData> {
-    let bytes = include_bytes!("../packaging/icons/rustym.png");
+    let bytes = include_bytes!("../assets/icons/rustym-192.png");
     let img = image::load_from_memory_with_format(bytes, image::ImageFormat::Png).ok()?;
     use image::GenericImageView;
     let (w, h) = img.dimensions();

@@ -2811,11 +2811,36 @@ struct RustymTray {
 /// the icon show up everywhere, installed or not.
 static TRAY_PIXMAP: std::sync::LazyLock<ksni::Icon> = std::sync::LazyLock::new(|| {
     let img = image::load_from_memory_with_format(
-        include_bytes!("../packaging/icons/rustym.png"),
+        include_bytes!("../assets/icons/rustym-192.png"),
         image::ImageFormat::Png,
     )
     .expect("valid tray icon PNG");
     use image::GenericImageView;
+    // Crop the transparent padding so the logo fills the tray slot instead of
+    // looking tiny.
+    let rgba = img.to_rgba8();
+    let (w, h) = rgba.dimensions();
+    let mut minx = w;
+    let mut miny = h;
+    let mut maxx = 0u32;
+    let mut maxy = 0u32;
+    let mut found = false;
+    for y in 0..h {
+        for x in 0..w {
+            if rgba.get_pixel(x, y)[3] > 10 {
+                found = true;
+                if x < minx { minx = x; }
+                if y < miny { miny = y; }
+                if x > maxx { maxx = x; }
+                if y > maxy { maxy = y; }
+            }
+        }
+    }
+    let img = if found {
+        img.crop_imm(minx, miny, maxx - minx + 1, maxy - miny + 1)
+    } else {
+        img
+    };
     let (width, height) = img.dimensions();
     let mut data = img.into_rgba8().into_vec();
     for pixel in data.chunks_exact_mut(4) {

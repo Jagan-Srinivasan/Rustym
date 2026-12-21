@@ -216,17 +216,35 @@ fi
 pkill -x ytm 2>/dev/null || true
 rm -f "$HOME/.local/bin/ytm" "$HOME/.local/share/applications/ytm.desktop" "$HOME/.local/share/icons/hicolor/scalable/apps/ytm.svg"
 
-# Install the canonical sidebar logo artwork (and its directly scaled variants) for all sizes.
-$SUDO_INST install -Dm644 packaging/rustym.svg "$ICONS/rustym.svg"
-for s in 16 22 24 32 48 64 128 256 512; do
+# Install the favicon artwork for all sizes (PNG only, so the desktop uses the favicon).
+# Exact-size favicon assets.
+for pair in \
+  "assets/icons/rustym-16.png:16" \
+  "assets/icons/rustym-32.png:32" \
+  "assets/icons/rustym-48.png:48" \
+  "assets/icons/rustym-64.png:64" \
+  "assets/icons/rustym-128.png:128" \
+  "assets/icons/rustym-192.png:192" \
+  "assets/icons/rustym-512.png:512"; do
+    src=${pair%%:*}
+    size=${pair##*:}
+    d=$ICON_ROOT/${size}x${size}/apps
+    $SUDO_INST mkdir -p "$d"
+    $SUDO_INST install -Dm644 "$src" "$d/rustym.png"
+done
+# Fallbacks for sizes without a dedicated favicon.
+for s in 22 24; do
     d=$ICON_ROOT/${s}x${s}/apps
     $SUDO_INST mkdir -p "$d"
-    if [ -f "packaging/icons/rustym-${s}.png" ]; then
-        $SUDO_INST install -Dm644 "packaging/icons/rustym-${s}.png" "$d/rustym.png"
-    fi
+    $SUDO_INST install -Dm644 assets/icons/rustym-32.png "$d/rustym.png"
+done
+for s in 256; do
+    d=$ICON_ROOT/${s}x${s}/apps
+    $SUDO_INST mkdir -p "$d"
+    $SUDO_INST install -Dm644 assets/icons/rustym-192.png "$d/rustym.png"
 done
 # Keep the legacy 128px fallback name in sync.
-$SUDO_INST install -Dm644 packaging/icons/rustym-128.png "$ICON_ROOT/128x128/apps/rustym.png"
+$SUDO_INST install -Dm644 assets/icons/rustym-128.png "$ICON_ROOT/128x128/apps/rustym.png"
 
 # Desktop entry: absolute Exec path, so it works even when ~/.local/bin is not on the launcher's PATH.
 sed "s|@BIN@|$BIN|g" packaging/rustym.desktop.in | $SUDO_INST tee "$APPS/rustym.desktop" >/dev/null
