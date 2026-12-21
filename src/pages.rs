@@ -1843,12 +1843,28 @@ impl Rustym {
                 for (i, line) in l.synced.iter().enumerate() {
                         let active = Some(i) == cur;
                         let txt = if line.text.trim().is_empty() { "…".to_string() } else { line.text.clone() };
-                        let rt = if active {
-                            RichText::new(txt).font(bold_id(24.0)).color(th.accent)
+                        let r = if active && !line.words.is_empty() {
+                            // build a job with per-word colouring
+                            let mut job = egui::text::LayoutJob::default();
+                            let p = pos + offset as f64 / 1000.0;
+                            for w in &line.words {
+                                let col = if w.t <= p { th.accent } else { th.dim };
+                                job.append(&w.text, 0.0, egui::text::TextFormat {
+                                    font_id: bold_id(24.0),
+                                    color: col,
+                                    ..Default::default()
+                                });
+                            }
+                            if job.text.is_empty() { job.append(&txt, 0.0, egui::text::TextFormat { font_id: bold_id(24.0), color: th.accent, ..Default::default() }); }
+                            ui.add(egui::Label::new(job).sense(Sense::click()))
                         } else {
-                            RichText::new(txt).font(FontId::proportional(18.0)).color(th.dim)
+                            let rt = if active {
+                                RichText::new(txt).font(bold_id(24.0)).color(th.accent)
+                            } else {
+                                RichText::new(txt).font(FontId::proportional(18.0)).color(th.dim)
+                            };
+                            ui.add(egui::Label::new(rt).sense(Sense::click()))
                         };
-                        let r = ui.add(egui::Label::new(rt).sense(Sense::click()));
                         if active && cur != self.lyric_cur {
                             r.scroll_to_me(Some(Align::Center));
                         }
