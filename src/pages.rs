@@ -1915,11 +1915,12 @@ fn hero_widths(available: f32, available_height: f32, expanded_height: bool, wid
     };
 
     if wide_pane {
-        // Same idea as compact: shrink the artwork before any column overflows.
-        art_side = art_side.min((inner_width - WIDE_GAP - INFO_FLOOR).max(150.0));
+        // Reserve a fixed right pane (vinyl / lyrics) of 260 px so it never
+        // overflows the card; shrink the artwork first to keep the info column.
+        const PANE_W: f32 = 260.0;
+        art_side = art_side.min((inner_width - WIDE_GAP - INFO_FLOOR - PANE_W).max(150.0));
         let free = (inner_width - art_side - WIDE_GAP).max(0.0);
-        let pane_floor = 160.0_f32.min(free * 0.45); // pane shrinks with the window
-        let info = (free - pane_floor).min(340.0).max(INFO_FLOOR.min(free));
+        let info = (free - PANE_W).min(340.0).max(INFO_FLOOR.min(free));
         let pane = (free - info).max(0.0);
         (art_side, info, pane)
     } else {
