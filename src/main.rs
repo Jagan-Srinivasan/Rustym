@@ -3868,13 +3868,22 @@ impl Rustym {
                 ui.add_space(12.0);
                 ui.horizontal(|ui| {
                     ui.label(RichText::new("Interface scale").size(13.5).color(th.dim2));
-                    ui.add_sized([260.0, 26.0], egui::Slider::new(&mut self.cfg.ui_scale, 80.0..=125.0).suffix("%").show_value(true));
-                    ui.label(RichText::new("Ctrl + +  /  Ctrl + −  /  Ctrl + 0").size(11.5).color(th.dim));
-                    if ui.input(|i| i.pointer.any_released()) || ui.ctx().input(|i| i.time) as i64 != 0 {
-                        // saved on release below
+                    let resp = ui.add_sized([260.0, 26.0], egui::Slider::new(&mut self.cfg.ui_scale, 80.0..=125.0).suffix("%").show_value(true));
+                    if resp.changed() {
+                        self.cfg.ui_scale_custom = true;
+                        self.cfg.save();
                     }
-                    ctx.request_repaint();
+                    ui.label(RichText::new("Ctrl + +  /  Ctrl + −  /  Ctrl + 0").size(11.5).color(th.dim));
                 });
+                let scale_note = if self.cfg.ui_scale_custom {
+                    "Custom scale. Reset with Ctrl + 0 to a fixed 100%.".to_string()
+                } else {
+                    format!(
+                        "Automatic: follows the display scale ({}%).",
+                        (ctx.native_pixels_per_point().unwrap_or(1.0) * 100.0).round()
+                    )
+                };
+                ui.label(RichText::new(scale_note).size(11.5).color(th.dim));
                 if ui.input(|i| i.pointer.any_released()) {
                     self.cfg.save();
                 }
@@ -4397,6 +4406,16 @@ impl eframe::App for Rustym {
             self.viz = None;
         }
 
+        // Follow the display's DPI scaling until the user picks a scale by hand.
+        if !self.cfg.ui_scale_custom {
+            if let Some(native) = ctx.native_pixels_per_point() {
+                let want = auto_ui_scale(native);
+                if (want - self.cfg.ui_scale).abs() > 0.01 {
+                    self.cfg.ui_scale = want;
+                    self.cfg.save();
+                }
+            }
+        }
         // Apply the saved interface preferences before laying out this frame.
         ctx.set_zoom_factor((self.cfg.ui_scale / 100.0).clamp(0.80, 1.25));
         ctx.style_mut(|style| {

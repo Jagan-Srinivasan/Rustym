@@ -163,6 +163,8 @@ pub struct Config {
     pub show_visualiser: bool,
     /// UI zoom percentage (80–125).
     pub ui_scale: f32,
+    /// True once the user picks a scale by hand; false = follow the display DPI.
+    pub ui_scale_custom: bool,
     /// Use tighter spacing throughout the interface.
     pub compact_mode: bool,
     /// Automatically show lyrics when Rustym starts; the Lyrics toggle updates this preference.
@@ -209,6 +211,7 @@ impl Default for Config {
             viz: 0,
             show_visualiser: true,
             ui_scale: 100.0,
+            ui_scale_custom: false,
             compact_mode: false,
             auto_show_lyrics: false,
             signed_in: false,
@@ -401,6 +404,18 @@ pub fn tz_offset() -> i64 {
             0
         }
     })
+}
+
+/// Default interface zoom for a display scale (1.5 = Windows 150% scaling).
+/// High-DPI displays already draw the UI larger, so Rustym starts smaller there.
+pub fn auto_ui_scale(native_scale: f32) -> f32 {
+    if native_scale >= 1.45 {
+        80.0
+    } else if native_scale >= 1.2 {
+        90.0
+    } else {
+        100.0
+    }
 }
 
 /// Local hour (0-23) for the time-of-day greeting.
