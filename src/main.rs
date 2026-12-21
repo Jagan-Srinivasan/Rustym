@@ -487,12 +487,12 @@ fn glyph_char(g: Glyph) -> &'static str {
 }
 
 fn section(ui: &mut egui::Ui, th: Theme, title: &str, sub: &str) {
-    ui.add_space(28.0);
+    ui.add_space(20.0);
     ui.label(RichText::new(title).font(serif_id(22.0)).color(th.text));
     if !sub.is_empty() {
         ui.label(RichText::new(sub).size(13.0).color(th.dim));
     }
-    ui.add_space(12.0);
+    ui.add_space(8.0);
 }
 
 /// Lays `n` cards out in a responsive grid; `f(ui, index, card_width)` draws one card.
@@ -2961,6 +2961,24 @@ impl Rustym {
             let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), hero_h), Sense::hover());
             rounded_gradient(ui.painter(), rect, 28.0, th.accent, lerp_col(th.accent, th.bg, 0.58));
             let _ = time;
+            // Waveform-inspired visual on the right side of the banner.
+            {
+                let p = ui.painter();
+                let bar_w = 3.0_f32;
+                let gap = 5.0_f32;
+                let count = 26usize;
+                let total = count as f32 * (bar_w + gap);
+                let start_x = rect.right() - total - 20.0;
+                let mid_y = rect.center().y;
+                for i in 0..count {
+                    let x = start_x + i as f32 * (bar_w + gap);
+                    let h = 8.0 + 34.0 * ((i as f32 * 0.45).sin().abs());
+                    let top = mid_y - h / 2.0;
+                    let bot = mid_y + h / 2.0;
+                    let r = Rect::from_min_max(Pos2::new(x, top), Pos2::new(x + bar_w, bot));
+                    p.rect_filled(r, 1.5, Color32::from_white_alpha(55));
+                }
+            }
             let inner = rect.shrink2(Vec2::new(24.0, 16.0));
             ui.allocate_new_ui(UiBuilder::new().max_rect(inner), |ui| {
                 ui.set_width((inner.width() - 230.0).max(300.0));
@@ -3005,7 +3023,7 @@ impl Rustym {
                             }
                             ui.label(RichText::new(format!("{} songs", shelf.tracks.len())).size(12.0).color(th.dim));
                         });
-                        ui.add_space(6.0);
+                        ui.add_space(2.0);
                         let n = shelf.tracks.len().min(8);
                         let list = &shelf.tracks;
                         grid(ui, n, 190.0, |ui, i, w| {
