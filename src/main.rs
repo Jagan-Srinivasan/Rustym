@@ -4549,6 +4549,12 @@ fn main() {
         return;
     }
 
+    // Windows runs the UI and engine in one process (no tray/background split).
+    #[cfg(target_os = "windows")]
+    {
+        run_gui();
+    }
+
     std::panic::set_hook(Box::new(|info| {
         log(2, "panic", format!("{info}"));
         eprintln!("rustym panic: {info}");
@@ -4576,7 +4582,9 @@ fn main() {
     let _ = cmd.send(Cmd::SetFx(cfg.fx.clone()));
     let win = Arc::new(WinCtl::new());
     mpris::spawn(cmd.clone(), shared.clone(), win.clone());
+    #[cfg(target_os = "linux")]
     spawn_tray(cmd.clone(), win.clone());
+    #[cfg(target_os = "linux")]
     listen_instance(win.clone(), cmd.clone(), shared);
 
     let started = Instant::now();

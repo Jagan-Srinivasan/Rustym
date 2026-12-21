@@ -310,8 +310,11 @@ impl Jar {
         let dest = cookie_file();
         let tmp = dest.with_extension(format!("{}.tmp", std::process::id()));
         if std::fs::write(&tmp, s).is_ok() {
-            use std::os::unix::fs::PermissionsExt;
-            let _ = std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600));
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                let _ = std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600));
+            }
             if std::fs::rename(&tmp, &dest).is_ok() {
                 self.dirty = false;
             } else {

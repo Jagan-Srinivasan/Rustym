@@ -8,10 +8,6 @@ use rsmpv::Mpv;
 use std::{
     collections::HashMap,
     io::{BufRead, BufReader, Read, Write},
-    os::unix::{
-        fs::{MetadataExt, PermissionsExt},
-        net::{UnixListener, UnixStream},
-    },
     path::PathBuf,
     process::{Child, Command, Stdio},
     sync::{
@@ -22,8 +18,15 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[cfg(unix)]
+use std::os::unix::{
+    fs::{MetadataExt, PermissionsExt},
+    net::{UnixListener, UnixStream},
+};
+
 /// Path of mpv's IPC socket. Lives in the per-user runtime dir (/run/user/UID) where available,
 /// so two users on one machine do not collide and other users cannot connect to it.
+#[cfg(unix)]
 pub fn sock() -> String {
     if let Ok(d) = std::env::var("XDG_RUNTIME_DIR") {
         if !d.is_empty() {
@@ -33,6 +36,11 @@ pub fn sock() -> String {
     let uid = std::fs::metadata(config_dir()).map(|m| m.uid()).unwrap_or(0);
     format!("/tmp/rustym-mpv-{uid}.sock")
 }
+
+#[cfg(not(unix))]
+pub fn sock() -> String {
+    String::new()
+}
 pub const BANDS: usize = 48;
 
 static PAREC_PID: AtomicU32 = AtomicU32::new(0);
@@ -41,6 +49,7 @@ static PAREC_PID: AtomicU32 = AtomicU32::new(0);
 pub static TRAY_UP: AtomicBool = AtomicBool::new(false);
 
 /// Path of the single-instance / remote-control socket. Prefers the per-user runtime dir.
+#[cfg(unix)]
 pub fn lock_path() -> PathBuf {
     if let Ok(d) = std::env::var("XDG_RUNTIME_DIR") {
         if !d.is_empty() {
@@ -49,6 +58,11 @@ pub fn lock_path() -> PathBuf {
     }
     let uid = std::fs::metadata(config_dir()).map(|m| m.uid()).unwrap_or(0);
     PathBuf::from(format!("/tmp/rustym-instance-{uid}.sock"))
+}
+
+#[cfg(not(unix))]
+pub fn lock_path() -> PathBuf {
+    std::env::temp_dir().join("rustym-instance.sock")
 }
 
 /// Stops the visualiser's audio capture (the window process calls this when it closes).
@@ -1089,8 +1103,12 @@ fn last_line(b: &[u8]) -> String {
 }
 
 fn private_file(p: &std::path::Path) {
-    use std::os::unix::fs::PermissionsExt;
-    let _ = std::fs::set_permissions(p, std::fs::Permissions::from_mode(0o600));
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(p, std::fs::Permissions::from_mode(0o600));
+    }
+    let _ = p;
 }
 
 /// True if a cookies.txt contains Google's login cookies.
@@ -2752,6 +2770,7 @@ fn name_has_owner(name: &str) -> Option<bool> {
 
 /// Some(true) when a StatusNotifier host (KDE, waybar, GNOME AppIndicator extension, ...) is running,
 /// Some(false) when none is, None when it could not be determined.
+#[cfg(all(unix, feature = "tray"))]
 fn watcher_present() -> Option<bool> {
     let mut answered = false;
     for name in ["org.kde.StatusNotifierWatcher", "org.freedesktop.StatusNotifierWatcher"] {
@@ -2768,16 +2787,29 @@ fn watcher_present() -> Option<bool> {
     }
 }
 
+#[cfg(all(unix, feature = "tray"))]
 /// Background process: true when our tray icon is registered and a tray host is still running.
 pub fn tray_available() -> bool {
     TRAY_UP.load(SeqCst) && watcher_present() != Some(false)
 }
 
+#[cfg(not(unix))]
+pub fn tray_available() -> bool {
+    false
+}
+
+#[cfg(unix)]
 /// Any process: is a tray host (StatusNotifierWatcher) running on this desktop?
 pub fn tray_host_running() -> bool {
     watcher_present() != Some(false)
 }
 
+#[cfg(not(unix))]
+pub fn tray_host_running() -> bool {
+    false
+}
+
+#[cfg(unix)]
 /// After close-to-tray without a tray icon: say once, via notification, how to reopen the window.
 pub fn warn_no_tray() {
     std::thread::spawn(|| {
@@ -2800,6 +2832,7 @@ pub fn warn_no_tray() {
 
 // ----- tray icon -----
 
+#[cfg(feature = "tray")]
 struct RustymTray {
     tx: Sender<Cmd>,
     win: Arc<WinCtl>,
@@ -2809,6 +2842,7 @@ struct RustymTray {
 /// appindicator setups and some Wayland bars) never resolve the theme `IconName`, or cannot load
 /// the installed SVG, and would show an empty slot. Shipping the pixels alongside the name makes
 /// the icon show up everywhere, installed or not.
+#[cfg(feature = "tray")]
 static TRAY_PIXMAP: std::sync::LazyLock<ksni::Icon> = std::sync::LazyLock::new(|| {
     let img = image::load_from_memory_with_format(
         include_bytes!("../assets/icons/rustym-192.png"),
@@ -2853,6 +2887,7 @@ static TRAY_PIXMAP: std::sync::LazyLock<ksni::Icon> = std::sync::LazyLock::new(|
     }
 });
 
+#[cfg(feature = "tray")]
 impl ksni::Tray for RustymTray {
     fn id(&self) -> String {
         "rustym".into()
@@ -2917,6 +2952,7 @@ impl ksni::Tray for RustymTray {
 
 /// Registers the tray icon as soon as a tray host exists. Many sessions start the panel *after*
 /// autostarted apps, so this waits instead of registering into the void and giving up.
+#[cfg(all(unix, feature = "tray"))]
 pub fn spawn_tray(tx: Sender<Cmd>, win: Arc<WinCtl>) {
     std::thread::spawn(move || {
         loop {
@@ -2931,9 +2967,16 @@ pub fn spawn_tray(tx: Sender<Cmd>, win: Arc<WinCtl>) {
     });
 }
 
+#[cfg(not(unix))]
+pub fn warn_no_tray() {}
+
+#[cfg(not(unix))]
+pub fn spawn_tray(_tx: Sender<Cmd>, _win: Arc<WinCtl>) {}
+
 // ----- single instance + remote control -----
 
 /// Sends one command line to the running instance. Returns false when none is running.
+#[cfg(unix)]
 pub fn send_instance(cmd: &str) -> bool {
     if let Ok(mut s) = UnixStream::connect(lock_path()) {
         let _ = s.write_all(format!("{cmd}\n").as_bytes());
@@ -2942,9 +2985,16 @@ pub fn send_instance(cmd: &str) -> bool {
     false
 }
 
+/// Sends one command line to the running instance. Returns false when none is running.
+#[cfg(not(unix))]
+pub fn send_instance(_cmd: &str) -> bool {
+    false
+}
+
 /// Background process: serves the control socket. Short one-word commands come from the CLI / second
 /// launches; the window process keeps a connection open, sends `cmd <json>`, polls `state` and fetches
 /// `queue` whenever the queue version changed.
+#[cfg(unix)]
 pub fn listen_instance(win: Arc<WinCtl>, tx: Sender<Cmd>, shared: Arc<Mutex<Shared>>) {
     let path = lock_path();
     let _ = std::fs::remove_file(&path);
@@ -3002,9 +3052,13 @@ pub fn listen_instance(win: Arc<WinCtl>, tx: Sender<Cmd>, shared: Arc<Mutex<Shar
     });
 }
 
+#[cfg(not(unix))]
+pub fn listen_instance(_win: Arc<WinCtl>, _tx: Sender<Cmd>, _shared: Arc<Mutex<Shared>>) {}
+
 /// Window process: connects to the background process. Returns a command sender and a state snapshot
 /// that is refreshed ~10x per second (`repaint` is called when something visible changed). If the
 /// background process goes away, this process exits too.
+#[cfg(unix)]
 pub fn connect_backend(repaint: Repaint) -> (Sender<Cmd>, Arc<Mutex<Shared>>) {
     let (tx, rx) = channel::<Cmd>();
     let shared = Arc::new(Mutex::new(Shared::default()));
@@ -3069,6 +3123,19 @@ pub fn connect_backend(repaint: Repaint) -> (Sender<Cmd>, Arc<Mutex<Shared>>) {
         }
     });
     (tx, shared)
+}
+
+#[cfg(not(unix))]
+pub fn connect_backend(_repaint: Repaint) -> (Sender<Cmd>, Arc<Mutex<Shared>>) {
+    let cfg = Config::load();
+    let (cmd, shared) = spawn_engine(cfg.volume, Arc::new(|| {}));
+    let _ = cmd.send(Cmd::Shuffle(cfg.shuffle));
+    let _ = cmd.send(Cmd::SetRepeat(cfg.repeat));
+    let _ = cmd.send(Cmd::Autoplay(cfg.autoplay));
+    let _ = cmd.send(Cmd::SetFx(cfg.fx.clone()));
+    let win = Arc::new(WinCtl::new());
+    mpris::spawn(cmd.clone(), shared.clone(), win);
+    (cmd, shared)
 }
 
 #[cfg(test)]
