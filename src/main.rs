@@ -1835,8 +1835,9 @@ impl Rustym {
                 }
                 Msg::PlayNow(v) => {
                     if let Some(t) = v.first().cloned() {
+                        let seed = t.id.clone();
                         self.record_recent(t);
-                        let _ = self.cmd.send(Cmd::Play(v, 0));
+                        let _ = self.cmd.send(Cmd::PlayRadio(v, 0, seed));
                         self.go_now();
                     }
                 }
@@ -2486,18 +2487,41 @@ impl Rustym {
 
             // ---- YouTube Music home shelves ----
             for (si, shelf) in self.shelves.iter().enumerate().take(8) {
-                section(ui, th, &shelf.title, "");
-                ui.push_id(("shelf", si), |ui| {
-                    egui::ScrollArea::horizontal().auto_shrink([false, true]).show(ui, |ui| {
+                if !shelf.tracks.is_empty() {
+                    // Song suggestion shelf ("Quick picks", "Listen again", ...): playable songs.
+                    section(ui, th, &shelf.title, "Song suggestions");
+                    ui.push_id(("shelf-songs", si), |ui| {
                         ui.horizontal(|ui| {
-                            for c in shelf.cards.iter().take(14) {
-                                if pages::media_card(ui, th, c, 150.0).clicked() {
-                                    open_card = Some(c.clone());
-                                }
+                            if ui.add(pages::play_pill(th, "▶  Play all")).clicked() {
+                                play = Some((shelf.tracks.clone(), 0));
+                            }
+                            ui.label(RichText::new(format!("{} songs", shelf.tracks.len())).size(12.0).color(th.dim));
+                        });
+                        ui.add_space(6.0);
+                        let n = shelf.tracks.len().min(8);
+                        let list = &shelf.tracks;
+                        grid(ui, n, 190.0, |ui, i, w| {
+                            if track_card(ui, th, &list[i], w).clicked() {
+                                play = Some((list.clone(), i));
                             }
                         });
                     });
-                });
+                } else if !shelf.cards.is_empty() {
+                    section(ui, th, &shelf.title, "");
+                }
+                if !shelf.cards.is_empty() {
+                    ui.push_id(("shelf", si), |ui| {
+                        egui::ScrollArea::horizontal().auto_shrink([false, true]).show(ui, |ui| {
+                            ui.horizontal(|ui| {
+                                for c in shelf.cards.iter().take(14) {
+                                    if pages::media_card(ui, th, c, 150.0).clicked() {
+                                        open_card = Some(c.clone());
+                                    }
+                                }
+                            });
+                        });
+                    });
+                }
             }
 
             // ---- jump back in ----
@@ -2659,7 +2683,7 @@ impl Rustym {
             return;
         }
         if play && !self.tracks.is_empty() {
-            let _ = self.cmd.send(Cmd::Play(self.tracks.clone(), 0));
+            let _ = self.cmd.send(Cmd::PlayPlaylist(self.tracks.clone(), 0, r.id.clone()));
             self.go_now();
         }
         if self.tracks.is_empty() {

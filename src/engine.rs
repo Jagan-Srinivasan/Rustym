@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use rand::seq::SliceRandom;
 use serde_json::{json, Value};
 use std::{
-    collections::{HashMap, HashSet},
+    collections::HashMap,
     io::{BufRead, BufReader, Read, Write},
     os::unix::{
         fs::{MetadataExt, PermissionsExt},
@@ -85,6 +85,12 @@ pub struct Track {
     pub set_id: String,
     /// Path of a local file (empty for YouTube tracks).
     pub local: String,
+    /// Added by dynamic shuffle from the queue's playlist radio (not one of the playlist's own rows).
+    #[serde(default)]
+    pub suggested: bool,
+    /// Added by autoplay radio behind the end of the queue.
+    #[serde(default)]
+    pub autoplay: bool,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -672,33 +678,40 @@ pub fn run_health_checks(play: bool) {
                 push_check("playback test", 2, "skipped - mpv does not start", "Fix the mpv problem above first");
             } else {
                 let t0 = Instant::now();
-                let out = run_cmd(
-                    "timeout",
-                    &[
-                        "50",
-                        "mpv",
-                        "--no-video",
-                        "--force-window=no",
-                        "--ao=null",
-                        "--length=3",
-                        "--msg-level=all=info",
-                        &format!("--ytdl-format={YTDL_FORMAT}"),
-                        "https://music.youtube.com/watch?v=dQw4w9WgXcQ",
-                    ],
-                );
-                let secs = t0.elapsed().as_secs_f32();
-                match out {
-                    Ok((ok, t)) => {
-                        for l in t.lines().filter(|l| !l.trim().is_empty()).take(60) {
-                            log(if ok { 0 } else { 1 }, "playtest", l);
-                        }
-                        if ok {
-                            push_check("playback test", 0, format!("mpv played 3 s of a real track in {secs:.1} s"), "");
-                        } else {
-                            push_check("playback test", 2, play_error_hint_from(&t), "See the playtest lines in the log below");
+                match crate::ytm::resolve_stream("dQw4w9WgXcQ") {
+                    Err(e) => push_check("playback test", 2, format!("could not fetch the test stream: {e}"), "See the stream lines in the log below"),
+                    Ok(s) => {
+                        log(0, "playtest", format!("stream resolved by {} (itag {})", s.client, s.itag));
+                        let ua = format!("--user-agent={}", s.user_agent);
+                        let out = run_cmd(
+                            "timeout",
+                            &[
+                                "50",
+                                "mpv",
+                                "--no-video",
+                                "--force-window=no",
+                                "--ao=null",
+                                "--length=3",
+                                "--msg-level=all=info",
+                                &ua,
+                                &s.url,
+                            ],
+                        );
+                        let secs = t0.elapsed().as_secs_f32();
+                        match out {
+                            Ok((ok, t)) => {
+                                for l in t.lines().filter(|l| !l.trim().is_empty()).take(60) {
+                                    log(if ok { 0 } else { 1 }, "playtest", l);
+                                }
+                                if ok {
+                                    push_check("playback test", 0, format!("fetched and played 3 s of a real track in {secs:.1} s"), "");
+                                } else {
+                                    push_check("playback test", 2, play_error_hint_from(&t), "See the playtest lines in the log below");
+                                }
+                            }
+                            Err(e) => push_check("playback test", 2, format!("could not run test ({e})"), &crate::distro::install_hint(&[crate::distro::Pkg::Coreutils, crate::distro::Pkg::Mpv])),
                         }
                     }
-                    Err(e) => push_check("playback test", 2, format!("could not run test ({e})"), &crate::distro::install_hint(&[crate::distro::Pkg::Coreutils, crate::distro::Pkg::Mpv])),
                 }
             }
         }
@@ -706,8 +719,6 @@ pub fn run_health_checks(play: bool) {
         HEALTH_BUSY.store(false, SeqCst);
     });
 }
-
-const YTDL_FORMAT: &str = "140/251/bestaudio[protocol^=http][protocol!*=m3u8]/bestaudio/best";
 
 // ---------------- Spotify playlist import ----------------
 
@@ -1290,6 +1301,11 @@ impl Fx {
 pub enum Cmd {
     /// Replace the queue and start playing item `usize`.
     Play(Vec<Track>, usize),
+    /// Replace the queue with a YouTube playlist/album (`String` = its id) and play item `usize`.
+    /// The id feeds the playlist radio: dynamic shuffle suggestions and autoplay continuation.
+    PlayPlaylist(Vec<Track>, usize, String),
+    /// Replace the queue with a radio result (`String` = the seed video id) and play item `usize`.
+    PlayRadio(Vec<Track>, usize, String),
     Toggle,
     Next,
     Prev,
@@ -1306,7 +1322,12 @@ pub enum Cmd {
     Shuffle(bool),
     SetRepeat(Repeat),
     Autoplay(bool),
-    RadioResult(Vec<Track>),
+    /// Radio fetch finished: (queue generation, tracks; None = fetch failed).
+    RadioResult(u64, Option<Vec<Track>>),
+    /// Dynamic shuffle fetch finished: (queue generation, anchor video id, tracks; None = failed).
+    SuggestResult(u64, String, Option<Vec<Track>>),
+    /// Background stream resolve finished: (request id, video id, result).
+    StreamResult(u64, String, Result<crate::ytm::Stream, String>),
     SetFx(Fx),
     /// Pause after N minutes (None cancels).
     Sleep(Option<u64>),
@@ -1337,47 +1358,139 @@ pub struct Shared {
     pub sleep_eot: bool,
 }
 
-fn track_url(t: &Track) -> String {
-    if t.local.is_empty() {
-        format!("https://music.youtube.com/watch?v={}", t.id)
-    } else {
-        t.local.clone()
-    }
+/// A resolved stream URL kept for a short while (Limusic's stream URL cache). The URL has to
+/// outlive the track it plays: seeking past mpv's cache is a new request and an expired URL 403s.
+#[derive(Clone)]
+struct CachedStream {
+    url: String,
+    user_agent: String,
+    client: String,
+    expires_at: Instant,
 }
 
-/// How many upcoming songs get their stream URL resolved ahead of time.
-const PREFETCH_AHEAD: usize = 6;
-/// Resolved stream URLs expire on YouTube's side after a few hours; stay well below that.
-const STREAM_TTL: Duration = Duration::from_secs(4 * 3600);
-
-/// Direct audio URLs resolved in the background, so the next songs start without waiting for yt-dlp.
+/// Latency cache of resolved stream URLs (Limusic keeps the same in its database).
 #[derive(Default)]
 struct StreamCache {
-    urls: HashMap<String, (String, Instant)>,
-    /// Ids being resolved right now (so the same song is never resolved twice at once).
-    busy: HashSet<String>,
+    urls: HashMap<String, CachedStream>,
 }
 
-/// Asks yt-dlp for the direct audio URL of a song.
-fn resolve_stream(id: &str) -> Option<String> {
-    let url = format!("https://music.youtube.com/watch?v={id}");
-    let out = Command::new("yt-dlp")
-        .args(["--quiet", "--no-warnings", "--no-playlist", "--socket-timeout", "15", "--format", YTDL_FORMAT, "--get-url"])
-        .arg(url.as_str())
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .output()
-        .ok()?;
-    if !out.status.success() {
+/// Safety margin on top of a track's length: Limusic's `cache_horizon` = now + 60 s + duration.
+const CACHE_MARGIN: u64 = 60;
+
+impl StreamCache {
+    /// A cached URL that still covers the whole track, if one is stored.
+    fn get(&self, id: &str, dur: f64) -> Option<CachedStream> {
+        let need = Duration::from_secs(CACHE_MARGIN + dur.max(0.0).ceil() as u64);
+        let s = self.urls.get(id)?;
+        if Instant::now() + need < s.expires_at {
+            Some(s.clone())
+        } else {
+            None
+        }
+    }
+
+    fn put(&mut self, id: &str, s: &crate::ytm::Stream) {
+        if s.expires_in == 0 {
+            return; // an unknown lifetime is not worth keeping
+        }
+        let now = Instant::now();
+        if self.urls.len() >= 128 {
+            self.urls.retain(|_, v| v.expires_at > now);
+        }
+        self.urls.insert(
+            id.to_string(),
+            CachedStream {
+                url: s.url.clone(),
+                user_agent: s.user_agent.clone(),
+                client: s.client.clone(),
+                expires_at: now + Duration::from_secs(s.expires_in),
+            },
+        );
+    }
+
+    fn forget(&mut self, id: &str) {
+        self.urls.remove(id);
+    }
+}
+
+/// What a background stream resolve is for.
+#[derive(Clone, Copy)]
+enum ResolveFor {
+    Play(usize),
+    Append(usize),
+}
+
+/// Dynamic shuffle spacing (ported from Limusic's state.rs): this many playlist tracks, then a
+/// suggestion from the playlist's radio.
+const DYNAMIC_EVERY: usize = 2;
+/// Dynamic shuffle asks for more suggestions once this few are left ahead.
+const DYNAMIC_AHEAD: usize = 3;
+/// How many tracks one autoplay radio hop may add.
+const AUTOPLAY_BATCH: usize = 20;
+
+/// The radio seed for a queue source: a playlist/album id becomes `RDAMPL<id>`, a mix id stays
+/// as it is. Local playlists have no YouTube radio.
+fn radio_seed_for(source: &str) -> Option<String> {
+    let id = source.strip_prefix("VL").unwrap_or(source).trim();
+    if id.is_empty() {
         return None;
     }
-    let first = String::from_utf8_lossy(&out.stdout).lines().next().unwrap_or("").trim().to_string();
-    if first.starts_with("http") {
-        Some(first)
-    } else {
-        None
+    Some(if id.starts_with("RD") { id.to_string() } else { format!("RDAMPL{id}") })
+}
+
+/// A row a suggestion may follow: one of the playlist's own tracks, not a suggestion or autoplay.
+fn takes_suggestion(t: &Track) -> bool {
+    !t.suggested && !t.autoplay
+}
+
+/// Where suggestions go (indices into `items` before any goes in): one after every
+/// [`DYNAMIC_EVERY`] playlist tracks, past `pivot` (the playing track or the primed gapless next).
+fn suggestion_slots(items: &[Track], pivot: usize) -> Vec<usize> {
+    let start = (pivot + 1).min(items.len());
+    let mut at = items[start..].iter().rposition(|i| i.suggested).map_or(start, |p| start + p + 1);
+    let mut run = items[..at]
+        .iter()
+        .rev()
+        .take_while(|i| !i.suggested)
+        .filter(|i| takes_suggestion(i))
+        .count();
+    let mut slots = Vec::new();
+    loop {
+        if run >= DYNAMIC_EVERY && at > 0 && takes_suggestion(&items[at - 1]) {
+            slots.push(at);
+            run = 0;
+        }
+        if at >= items.len() || items[at].autoplay {
+            return slots;
+        }
+        run += usize::from(takes_suggestion(&items[at]));
+        at += 1;
     }
+}
+
+/// Line `fresh` up in [`suggestion_slots`], marked as suggested. What does not fit is dropped.
+fn interleave_suggestions(items: &mut Vec<Track>, pivot: usize, fresh: Vec<Track>) -> usize {
+    let slots = suggestion_slots(items, pivot);
+    let placed: Vec<(usize, Track)> = slots.into_iter().zip(fresh).collect();
+    let n = placed.len();
+    for (at, mut t) in placed.into_iter().rev() {
+        t.suggested = true;
+        t.autoplay = false;
+        items.insert(at, t);
+    }
+    n
+}
+
+/// Radio order (Limusic's `freshen`): songs heard in the last 30 days go last, least recently
+/// heard first; unheard songs keep YouTube's order and go first.
+fn freshen_radio(items: &mut [Track]) {
+    let now = crate::store::now();
+    let recent: HashMap<String, u64> = crate::store::history(2000)
+        .into_iter()
+        .filter(|h| now.saturating_sub(h.ts) < 30 * 86_400)
+        .map(|h| (h.track.id, h.ts))
+        .collect();
+    items.sort_by_key(|t| recent.get(&t.id).copied());
 }
 
 struct Engine {
@@ -1407,58 +1520,116 @@ struct Engine {
     shared: Arc<Mutex<Shared>>,
     tx: Sender<Cmd>,
     streams: Arc<Mutex<StreamCache>>,
-    /// The song now playing was started from a prefetched URL (so a failure can retry the normal way).
+    /// The current song started from a cached URL (so a failure can resolve it again).
     warm: bool,
-    /// Same, for the song handed to mpv for gapless playback.
-    appended_warm: bool,
-    last_prefetch: Instant,
+    /// Request counter for the background resolves (current song and gapless lookahead).
+    resolve_seq: u64,
+    /// Resolve in flight for the current song: (request id, queue index).
+    play_resolve: Option<(u64, usize)>,
+    /// Resolve in flight for the gapless lookahead: (request id, queue index).
+    lookahead_resolve: Option<(u64, usize)>,
+    /// Radio seed for this queue (`RDAMPL…` for a playlist/album, a mix id, or `RDAMVM…` for a
+    /// song radio). None for a queue that is not playlist- or radio-based.
+    radio_seed: Option<String>,
+    /// True when the queue came from a YouTube playlist/album (dynamic shuffle is allowed).
+    source_playlist: bool,
+    /// True when the queue is itself a radio (all suggestions already).
+    radio_queue: bool,
+    /// Queue generation: bumped by every new queue, so late fetches for an old queue are dropped.
+    gen: u64,
+    /// Generation of a suggestion fetch in flight (one at a time).
+    suggest_inflight: Option<u64>,
+    /// (generation, anchor) whose radio page had nothing new; not asked for twice.
+    suggest_dry: Option<(u64, String)>,
 }
 
 impl Engine {
-    /// Takes the prefetched URL for a song, if there is a fresh one.
-    fn take_warm(&self, t: &Track) -> Option<String> {
+    /// Dynamic shuffle: shuffle on, and the queue came from a YouTube playlist/album (not a radio
+    /// or a single song), so suggestions can come from the playlist's radio.
+    fn dynamic(&self) -> bool {
+        self.shuffle && self.source_playlist && !self.radio_queue && self.radio_seed.is_some()
+    }
+
+    /// A cached stream URL that still covers the whole song (Limusic's stream cache hit), if any.
+    fn cached_stream(&self, t: &Track) -> Option<CachedStream> {
         if !t.local.is_empty() {
             return None;
         }
-        let mut c = self.streams.lock().unwrap_or_else(|p| p.into_inner());
-        match c.urls.remove(&t.id) {
-            Some((u, at)) if at.elapsed() < STREAM_TTL => Some(u),
-            _ => None,
+        let c = self.streams.lock().unwrap_or_else(|p| p.into_inner());
+        c.get(&t.id, t.dur.unwrap_or(0.0))
+    }
+
+    /// Starts a background resolve with Limusic's chain (`ytm::resolve_stream`). The answer comes
+    /// back as `Cmd::StreamResult`, so the engine loop stays free for skips and pauses.
+    fn spawn_resolve(&mut self, video_id: &str, target: ResolveFor) {
+        self.resolve_seq += 1;
+        let seq = self.resolve_seq;
+        match target {
+            ResolveFor::Play(i) => self.play_resolve = Some((seq, i)),
+            ResolveFor::Append(i) => self.lookahead_resolve = Some((seq, i)),
+        }
+        let id = video_id.to_string();
+        let tx = self.tx.clone();
+        std::thread::spawn(move || {
+            let r = crate::ytm::resolve_stream(&id);
+            if let Err(e) = &r {
+                log(1, "stream", format!("{id}: {e}"));
+            }
+            let _ = tx.send(Cmd::StreamResult(seq, id, r));
+        });
+    }
+
+    /// Sets mpv's User-Agent for the next file (`""` restores mpv's default).
+    fn apply_user_agent(&mut self, ua: &str) {
+        if let Some(ipc) = self.ipc.as_mut() {
+            ipc.set("user-agent", json!(ua));
         }
     }
 
-    /// Resolves the stream URLs of the next `PREFETCH_AHEAD` songs in the background.
-    /// Songs that are already resolved (or being resolved) are skipped, so calling this often is cheap.
-    fn prefetch(&self, start: usize) {
-        for t in self.queue.iter().skip(start).take(PREFETCH_AHEAD) {
-            if !t.local.is_empty() || t.id.is_empty() {
-                continue;
-            }
-            {
-                let mut c = self.streams.lock().unwrap_or_else(|p| p.into_inner());
-                let fresh = c.urls.get(&t.id).map_or(false, |(_, at)| at.elapsed() < STREAM_TTL);
-                if fresh || c.busy.contains(&t.id) {
-                    continue;
-                }
-                c.busy.insert(t.id.clone());
-            }
-            let streams = self.streams.clone();
-            let id = t.id.clone();
-            std::thread::spawn(move || {
-                let r = resolve_stream(&id);
-                let mut c = streams.lock().unwrap_or_else(|p| p.into_inner());
-                c.busy.remove(&id);
-                match r {
-                    Some(u) => {
-                        c.urls.insert(id, (u, Instant::now()));
-                        if c.urls.len() > 64 {
-                            c.urls.retain(|_, v| v.1.elapsed() < STREAM_TTL);
-                        }
-                    }
-                    None => log(1, "prefetch", format!("could not resolve a stream for {id} ahead of time")),
-                }
-            });
+    /// Saved queue edits that add or remove rows can invalidate these.
+    fn suggestion_pivot(&self) -> usize {
+        let primed = self.appended.filter(|&i| i > self.idx).unwrap_or(self.idx);
+        primed.max(self.idx + 1)
+    }
+
+    /// The track the next suggestion page is anchored on, or None when enough are lined up or
+    /// there is nowhere left to put one.
+    fn suggestion_anchor(&self) -> Option<String> {
+        if !self.dynamic() {
+            return None;
         }
+        let current = self.queue.get(self.idx)?;
+        if !current.local.is_empty() {
+            return None;
+        }
+        let ahead = &self.queue[self.idx + 1..];
+        let ahead = &ahead[..ahead.iter().position(|i| i.autoplay).unwrap_or(ahead.len())];
+        if ahead.iter().filter(|i| i.suggested).count() > DYNAMIC_AHEAD {
+            return None;
+        }
+        if suggestion_slots(&self.queue, self.suggestion_pivot()).is_empty() {
+            return None;
+        }
+        Some(current.id.clone())
+    }
+
+    /// Dynamic shuffle: line up more suggestions from the playlist's radio when they run low.
+    fn top_up_suggestions(&mut self) {
+        let Some(anchor) = self.suggestion_anchor() else { return };
+        let gen = self.gen;
+        if self.suggest_dry.as_ref().is_some_and(|(g, a)| *g == gen && *a == anchor) {
+            return;
+        }
+        if self.suggest_inflight == Some(gen) {
+            return;
+        }
+        let Some(seed) = self.radio_seed.clone() else { return };
+        self.suggest_inflight = Some(gen);
+        let tx = self.tx.clone();
+        std::thread::spawn(move || {
+            let r = crate::ytm::queue_suggestions(&seed, &anchor).ok();
+            let _ = tx.send(Cmd::SuggestResult(gen, anchor, r));
+        });
     }
 
     fn kill(&mut self) {
@@ -1503,12 +1674,11 @@ impl Engine {
             "--prefetch-playlist=yes",
             "--keep-open=no",
             "--audio-client-name=Rustym",
-            "--msg-level=all=error,ytdl_hook=info",
+            "--msg-level=all=error",
         ] {
             cmd.arg(a);
         }
-        cmd.arg(format!("--ytdl-format={YTDL_FORMAT}"))
-            .arg(format!("--input-ipc-server={}", sock()))
+        cmd.arg(format!("--input-ipc-server={}", sock()))
             .arg(format!("--volume={}", self.volume as i32))
             .stdin(Stdio::null())
             .stdout(Stdio::null())
@@ -1596,6 +1766,8 @@ impl Engine {
     }
 
     fn invalidate_prefetch(&mut self) {
+        // A queued gapless entry or an in-flight lookahead is for the queue as it was.
+        self.lookahead_resolve = None;
         if self.appended.take().is_some() {
             if let Some(ipc) = self.ipc.as_mut() {
                 ipc.cmd(json!(["playlist-clear"]));
@@ -1603,45 +1775,71 @@ impl Engine {
         }
     }
 
+    /// Starts queue item `i`. A local file or a cached URL plays at once; anything else is
+    /// resolved on demand with Limusic's chain (`ytm::resolve_stream`) in a worker thread, the
+    /// same way Limusic resolves the current track before mpv gets it. No yt-dlp, no prefetch.
     fn play(&mut self, i: usize) {
         if i >= self.queue.len() {
             return;
         }
         self.flush_listen();
         let t = self.queue[i].clone();
-        // A prefetched URL starts at once; otherwise mpv resolves the song itself through yt-dlp.
-        let (url, warm) = match self.take_warm(&t) {
-            Some(u) => (u, true),
-            None => (track_url(&t), false),
-        };
-        let mut ok = self.ensure_mpv() && self.load(&url, "replace");
+        // Anything still being resolved or queued for gapless is for the track we are leaving.
+        self.play_resolve = None;
+        self.invalidate_prefetch();
+        self.idx = i;
+        self.warm = false;
+        if !t.local.is_empty() {
+            self.start_playback(i, t.local.clone(), String::new(), "local", false);
+            return;
+        }
+        // Latency cache first (Limusic's stream cache): a URL good for the whole track length.
+        if let Some(s) = self.cached_stream(&t) {
+            self.start_playback(i, s.url, s.user_agent, &s.client, true);
+            return;
+        }
+        {
+            let mut s = self.shared.lock().unwrap_or_else(|p| p.into_inner());
+            s.dur = t.dur.unwrap_or(0.0);
+            s.current = Some(t.clone());
+            s.pos = 0.0;
+            s.paused = false;
+            s.playing = true;
+            s.loading = true;
+            s.error.clear();
+            s.idx = i;
+        }
+        log(0, "stream", format!("resolving {} - {} (id {})", t.artist, t.title, t.id));
+        self.spawn_resolve(&t.id, ResolveFor::Play(i));
+    }
+
+    /// Hands a resolved (or local) URL to mpv and starts its bookkeeping.
+    fn start_playback(&mut self, i: usize, url: String, ua: String, client: &str, cached: bool) {
+        let Some(t) = self.queue.get(i).cloned() else { return };
+        let mut ok = self.ensure_mpv();
+        if ok {
+            self.apply_user_agent(&ua);
+            ok = self.load(&url, "replace");
+        }
         if !ok {
             // mpv may have died in the meantime: restart it once
             self.kill();
-            ok = self.ensure_mpv() && self.load(&url, "replace");
+            ok = self.ensure_mpv();
+            if ok {
+                self.apply_user_agent(&ua);
+                ok = self.load(&url, "replace");
+            }
         }
         if !ok {
-            self.idx = i;
-            self.fail_streak = self.fail_streak.saturating_add(1);
             let hint = play_error_hint();
-            log(2, "mpv", format!(
-                "could not start '{}': {hint}; skipping to the next queue item", t.title
-            ));
-            self.set_error(if hint.is_empty() { "Could not start this track.".into() } else { hint });
-            // A queue containing only unplayable entries must not loop forever, even
-            // when Repeat All is enabled. A successful track resets fail_streak below.
-            if self.fail_streak < self.queue.len().max(1) as u32 && self.next_index(false).is_some() {
-                self.advance(false);
-            } else {
-                self.stop();
-            }
+            self.fail_current(i, &t, &hint);
             return;
         }
         if let Some(ipc) = self.ipc.as_mut() {
             ipc.set("pause", json!(false));
         }
-        log(0, "mpv", format!("play: {} - {} (id {}){}", t.artist, t.title, t.id, if warm { " [prefetched]" } else { "" }));
-        self.warm = warm;
+        log(0, "mpv", format!("play: {} - {} (id {}, via {})", t.artist, t.title, t.id, client));
+        self.warm = cached;
         self.idx = i;
         self.started = Instant::now();
         self.got_pos = false;
@@ -1660,8 +1858,34 @@ impl Engine {
             s.error.clear();
             s.idx = i;
         }
-        self.last_prefetch = Instant::now();
-        self.prefetch(i + 1);
+        // Dynamic shuffle: line up more playlist-radio suggestions when they run low.
+        self.top_up_suggestions();
+    }
+
+    /// A track could not be resolved or started: count the failure, tell the user, and move on
+    /// (a queue where every item fails stops instead of looping forever). A resolve error that
+    /// hits every client (bot check, sign-in required) is not about this one track: stop here
+    /// and show the message instead of skipping through the whole queue.
+    fn fail_current(&mut self, i: usize, t: &Track, hint: &str) {
+        self.idx = i;
+        self.fail_streak = self.fail_streak.saturating_add(1);
+        let hint = if hint.is_empty() { "Could not start this track.".to_string() } else { hint.to_string() };
+        let all_clients_refused = hint.contains("no client could resolve a playable stream")
+            || hint.contains("Sign in to confirm")
+            || hint.contains("LOGIN_REQUIRED");
+        if all_clients_refused {
+            log(2, "mpv", format!("could not start '{}': {hint}; stopping the queue", t.title));
+            self.set_error("YouTube refused to play this track. Try again in a minute, or sign in again.".to_string());
+            self.stop();
+            return;
+        }
+        log(2, "mpv", format!("could not start '{}': {hint}; skipping to the next queue item", t.title));
+        self.set_error(hint);
+        if self.fail_streak < self.queue.len().max(1) as u32 && self.next_index(false).is_some() {
+            self.advance(false);
+        } else {
+            self.stop();
+        }
     }
 
     fn stop(&mut self) {
@@ -1721,18 +1945,26 @@ impl Engine {
         if self.fetching {
             return;
         }
-        let Some(seed) = self.queue.get(self.idx).cloned() else { return };
-        if !seed.local.is_empty() {
+        let Some(last) = self.queue.last().cloned() else { return };
+        if !last.local.is_empty() {
             return;
         }
+        // Continuation matches where the queue came from: the playlist's radio when it has one,
+        // otherwise the song radio of the last track (Limusic's extend_queue_radio).
+        let seed = self.radio_seed.clone().unwrap_or_else(|| format!("RDAMVM{}", last.id));
         self.fetching = true;
+        let gen = self.gen;
+        let anchor = last.id.clone();
         let tx = self.tx.clone();
         std::thread::spawn(move || {
-            let r = crate::ytm::radio(&seed.id).unwrap_or_else(|e| {
-                log(1, "radio", format!("no radio for {}: {e}", seed.id));
-                vec![]
-            });
-            let _ = tx.send(Cmd::RadioResult(r));
+            let r = match crate::ytm::next_radio(&seed, &anchor) {
+                Ok(v) => Some(v),
+                Err(e) => {
+                    log(1, "radio", format!("no radio for {anchor} ({seed}): {e}"));
+                    None
+                }
+            };
+            let _ = tx.send(Cmd::RadioResult(gen, r));
         });
     }
 
@@ -1763,13 +1995,26 @@ impl Engine {
         }
     }
 
-    fn set_queue(&mut self, q: Vec<Track>, i: usize) {
+    /// Replaces the queue. `source` is the YouTube playlist/album id (dynamic shuffle + playlist
+    /// radio); `radio_seed` is set when the queue itself is a radio result.
+    fn set_queue(&mut self, q: Vec<Track>, i: usize, source: Option<String>, radio_seed: Option<String>) {
         if q.is_empty() {
             return;
         }
         let i = i.min(q.len() - 1);
+        self.gen += 1;
         self.orig = None;
         self.waiting_radio = false;
+        self.fetching = false;
+        self.suggest_inflight = None;
+        self.suggest_dry = None;
+        self.radio_queue = radio_seed.is_some();
+        self.radio_seed = match (&source, radio_seed) {
+            (Some(s), _) => radio_seed_for(s),
+            (None, Some(rd)) => Some(rd),
+            _ => None,
+        };
+        self.source_playlist = source.is_some() && self.radio_seed.is_some();
         if self.shuffle {
             let chosen = q[i].clone();
             let mut rest: Vec<Track> = q.iter().enumerate().filter(|(j, _)| *j != i).map(|(_, t)| t.clone()).collect();
@@ -1799,17 +2044,37 @@ impl Engine {
             let start = (self.idx + 1).min(self.queue.len());
             self.queue[start..].shuffle(&mut rand::thread_rng());
         } else if let Some(orig) = self.orig.take() {
-            let cur_id = self.queue.get(self.idx).map(|t| t.id.clone());
-            let mut q = orig;
+            let playing = self.queue.get(self.idx).cloned();
+            // The snapshot never holds a suggestion. What is playing stays playing: a suggestion
+            // goes in behind the last playlist track that played, so the playlist carries on.
+            let mut q: Vec<Track> = orig.into_iter().filter(|t| !t.suggested).collect();
+            if let Some(p) = &playing {
+                if !q.iter().any(|x| x.id == p.id) {
+                    let at = self.queue[..self.idx]
+                        .iter()
+                        .rev()
+                        .find(|t| !t.suggested && !t.autoplay)
+                        .and_then(|prev| q.iter().position(|o| o.id == prev.id))
+                        .map_or(0, |p| p + 1);
+                    let mut p2 = p.clone();
+                    p2.suggested = false;
+                    q.insert(at, p2);
+                }
+            }
             for t in self.queue.iter() {
-                if !q.iter().any(|x| x.id == t.id) {
+                if !t.suggested && !q.iter().any(|x| x.id == t.id) {
                     q.push(t.clone());
                 }
             }
-            self.idx = cur_id.and_then(|id| q.iter().position(|t| t.id == id)).unwrap_or(0);
+            self.idx = playing.and_then(|p| q.iter().position(|t| t.id == p.id)).unwrap_or(0);
             self.queue = q;
         }
+        self.suggest_inflight = None;
+        self.suggest_dry = None;
         self.publish_queue();
+        if self.shuffle {
+            self.top_up_suggestions();
+        }
     }
 
     fn enqueue(&mut self, tracks: Vec<Track>) {
@@ -1817,7 +2082,7 @@ impl Engine {
             return;
         }
         if self.queue.is_empty() {
-            self.set_queue(tracks, 0);
+            self.set_queue(tracks, 0, None, None);
             return;
         }
         self.invalidate_prefetch();
@@ -1833,7 +2098,7 @@ impl Engine {
             return;
         }
         if self.queue.is_empty() {
-            self.set_queue(tracks, 0);
+            self.set_queue(tracks, 0, None, None);
             return;
         }
         self.invalidate_prefetch();
@@ -1973,17 +2238,19 @@ impl Engine {
                 self.idx = n;
                 self.counted = false;
                 self.got_pos = true;
-                self.warm = self.appended_warm;
+                self.warm = false;
                 self.started = Instant::now();
                 self.fail_streak = 0;
-                self.last_prefetch = Instant::now();
-                self.prefetch(n + 1);
-                let mut s = self.shared.lock().unwrap_or_else(|p| p.into_inner());
-                s.dur = dur.or(t.dur).unwrap_or(0.0);
-                s.current = Some(t);
-                s.idx = n;
-                s.pos = pos.unwrap_or(0.0);
-                s.loading = false;
+                {
+                    let mut s = self.shared.lock().unwrap_or_else(|p| p.into_inner());
+                    s.dur = dur.or(t.dur).unwrap_or(0.0);
+                    s.current = Some(t);
+                    s.idx = n;
+                    s.pos = pos.unwrap_or(0.0);
+                    s.loading = false;
+                }
+                // Dynamic shuffle: line up more playlist-radio suggestions when they run low.
+                self.top_up_suggestions();
             }
             return;
         }
@@ -2026,16 +2293,24 @@ impl Engine {
         }
 
         // song finished (or failed to load)
-        if idle && !self.waiting_radio && self.started.elapsed() > Duration::from_millis(1500) {
+        if idle
+            && !self.waiting_radio
+            && self.play_resolve.is_none()
+            && self.started.elapsed() > Duration::from_millis(1500)
+        {
             if self.got_pos {
                 self.fail_streak = 0;
                 self.advance(true);
             } else if self.warm {
-                // The prefetched URL did not work (expired, or YouTube refused it): drop it and
-                // let mpv resolve the song itself, exactly as if nothing had been prefetched.
+                // The cached URL did not work (expired, or YouTube refused it): forget it and
+                // resolve the song again, exactly as if nothing had been cached.
                 self.warm = false;
                 let title = self.queue.get(self.idx).map(|t| t.title.clone()).unwrap_or_default();
-                log(1, "mpv", format!("prefetched stream for '{title}' failed; retrying with a fresh lookup"));
+                log(1, "mpv", format!("cached stream for '{title}' failed; resolving it again"));
+                if let Some(t) = self.queue.get(self.idx) {
+                    let id = t.id.clone();
+                    self.streams.lock().unwrap_or_else(|p| p.into_inner()).forget(&id);
+                }
                 let i = self.idx;
                 self.play(i);
             } else {
@@ -2056,39 +2331,45 @@ impl Engine {
             return;
         }
 
-        // keep the queue going with YouTube Music radio
+        // keep the queue going with YouTube Music radio (tail near: the last two tracks)
         let left = self.queue.len().saturating_sub(self.idx + 1);
         if self.autoplay
             && !self.fetching
             && !self.waiting_radio
             && self.got_pos
             && self.repeat == Repeat::Off
-            && left <= 1
-            && self.queue.get(self.idx).map_or(false, |t| t.local.is_empty())
+            && left <= 2
+            && self.queue.last().map_or(false, |t| t.local.is_empty())
         {
             self.fetch_radio();
         }
 
-        // keep the next songs' stream URLs warm (also picks up queue edits and radio additions)
-        if self.got_pos && self.last_prefetch.elapsed() > Duration::from_secs(5) {
-            self.last_prefetch = Instant::now();
-            let from = self.idx + 1;
-            self.prefetch(from);
-        }
-
-        // gapless: hand the next song to mpv shortly before this one ends
-        if self.appended.is_none() && self.got_pos && !self.sleep_eot && self.repeat != Repeat::One {
+        // gapless: shortly before this song ends, resolve the next one and hand it to mpv
+        // (Limusic's prime_lookahead: one track ahead, resolved on demand, never a batch).
+        if self.appended.is_none()
+            && self.lookahead_resolve.is_none()
+            && self.play_resolve.is_none()
+            && self.got_pos
+            && !self.sleep_eot
+            && self.repeat != Repeat::One
+            && !self.waiting_radio
+        {
             if let (Some(p), Some(d)) = (pos, dur) {
                 if d > 0.0 && d - p < 20.0 {
                     if let Some(n) = self.next_index(false) {
                         if let Some(t) = self.queue.get(n).cloned() {
-                            let (url, warm) = match self.take_warm(&t) {
-                                Some(u) => (u, true),
-                                None => (track_url(&t), false),
-                            };
-                            if self.load(&url, "append") {
-                                self.appended = Some(n);
-                                self.appended_warm = warm;
+                            if !t.local.is_empty() {
+                                self.apply_user_agent("");
+                                if self.load(&t.local, "append") {
+                                    self.appended = Some(n);
+                                }
+                            } else if let Some(s) = self.cached_stream(&t) {
+                                self.apply_user_agent(&s.user_agent);
+                                if self.load(&s.url, "append") {
+                                    self.appended = Some(n);
+                                }
+                            } else {
+                                self.spawn_resolve(&t.id, ResolveFor::Append(n));
                             }
                         }
                     }
@@ -2117,21 +2398,12 @@ fn play_error_hint_from(txt: &str) -> String {
     let hint: &str = if low.contains("error while loading shared libraries") {
         hint_owned = format!("mpv is out of sync with its libraries: run {} (then reinstall mpv if needed)", crate::distro::upgrade_hint());
         &hint_owned
-    } else if low.contains("javascript runtime") || low.contains("n challenge") || low.contains("ejs") || low.contains("signature solving") {
-        hint_owned = format!("yt-dlp needs a JavaScript runtime (deno): {}", install_deno());
-        &hint_owned
-    } else if low.contains("confirm you") && low.contains("bot") {
-        "YouTube wants a bot check: sign in again in Settings, or update yt-dlp"
-    } else if low.contains("requested format is not available") {
-        hint_owned = format!("No audio format came back: update yt-dlp (yt-dlp -U, or {}) and install deno", crate::distro::upgrade_hint());
-        &hint_owned
-    } else if low.contains("unable to download") || low.contains("name or service not known") {
+    } else if low.contains("403") || low.contains("forbidden") {
+        "YouTube refused this stream. Playing the track again usually gets a fresh URL"
+    } else if low.contains("unable to download") || low.contains("name or service not known") || low.contains("failed to resolve") {
         "Network problem reaching YouTube"
-    } else if low.contains("ytdl_hook") && low.contains("not found") || low.contains("youtube-dl") && low.contains("not found") {
-        hint_owned = format!("mpv can't find yt-dlp: {}", install_ytdlp());
-        &hint_owned
     } else {
-        "Couldn’t play that track. Update yt-dlp (yt-dlp -U) and install deno"
+        "Couldn’t play that track. Check your connection, then try again"
     };
     if last.is_empty() {
         hint.to_string()
@@ -2173,8 +2445,15 @@ pub fn spawn_engine(volume: f32, repaint: Repaint) -> (Sender<Cmd>, Arc<Mutex<Sh
             tx: tx2,
             streams: Arc::new(Mutex::new(StreamCache::default())),
             warm: false,
-            appended_warm: false,
-            last_prefetch: Instant::now(),
+            resolve_seq: 0,
+            play_resolve: None,
+            lookahead_resolve: None,
+            radio_seed: None,
+            source_playlist: false,
+            radio_queue: false,
+            gen: 0,
+            suggest_inflight: None,
+            suggest_dry: None,
         };
         loop {
             let wait = if e.shared.lock().map(|s| s.playing).unwrap_or(false) { 250 } else { 600 };
@@ -2183,7 +2462,9 @@ pub fn spawn_engine(volume: f32, repaint: Repaint) -> (Sender<Cmd>, Arc<Mutex<Sh
                 Ok(c) => {
                     got_cmd = true;
                     match c {
-                        Cmd::Play(q, i) => e.set_queue(q, i),
+                        Cmd::Play(q, i) => e.set_queue(q, i, None, None),
+                        Cmd::PlayPlaylist(q, i, source) => e.set_queue(q, i, Some(source), None),
+                        Cmd::PlayRadio(q, i, seed) => e.set_queue(q, i, None, Some(format!("RDAMVM{seed}"))),
                         Cmd::Toggle => e.toggle(),
                         Cmd::Next => e.advance(false),
                         Cmd::Prev => e.prev(),
@@ -2224,27 +2505,108 @@ pub fn spawn_engine(volume: f32, repaint: Repaint) -> (Sender<Cmd>, Arc<Mutex<Sh
                             e.autoplay = on;
                             e.publish_queue();
                         }
-                        Cmd::RadioResult(v) => {
-                            e.fetching = false;
-                            let have: std::collections::HashSet<String> = e.queue.iter().map(|t| t.id.clone()).collect();
-                            let fresh: Vec<Track> = v.into_iter().filter(|t| !have.contains(&t.id)).collect();
-                            if fresh.is_empty() {
-                                if e.waiting_radio {
-                                    e.waiting_radio = false;
-                                    e.stop();
-                                }
-                            } else {
-                                if let Some(o) = e.orig.as_mut() {
-                                    o.extend(fresh.clone());
-                                }
-                                e.queue.extend(fresh);
-                                e.publish_queue();
-                                if e.waiting_radio {
-                                    e.waiting_radio = false;
-                                    let n = e.idx + 1;
-                                    if n < e.queue.len() {
-                                        e.play(n);
+                        Cmd::RadioResult(gen, r) => {
+                            if gen == e.gen {
+                                e.fetching = false;
+                                let mut fresh = r.unwrap_or_default();
+                                // Unheard songs first (Limusic's freshen_radio), then dedupe against
+                                // the whole queue and cap one hop at AUTOPLAY_BATCH.
+                                freshen_radio(&mut fresh);
+                                let mut have: std::collections::HashSet<String> = e.queue.iter().map(|t| t.id.clone()).collect();
+                                let fresh: Vec<Track> = fresh
+                                    .into_iter()
+                                    .filter(|t| have.insert(t.id.clone()))
+                                    .take(AUTOPLAY_BATCH)
+                                    .map(|mut t| {
+                                        t.autoplay = true;
+                                        t.suggested = false;
+                                        t
+                                    })
+                                    .collect();
+                                if fresh.is_empty() {
+                                    if e.waiting_radio {
+                                        e.waiting_radio = false;
+                                        e.stop();
                                     }
+                                } else {
+                                    let added = fresh.len();
+                                    log(0, "radio", format!("autoplay added {added} songs"));
+                                    e.queue.extend(fresh);
+                                    e.publish_queue();
+                                    if e.waiting_radio {
+                                        e.waiting_radio = false;
+                                        let n = e.idx + 1;
+                                        if n < e.queue.len() {
+                                            e.play(n);
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        Cmd::SuggestResult(gen, anchor, r) => {
+                            if e.suggest_inflight == Some(gen) {
+                                e.suggest_inflight = None;
+                            }
+                            if gen == e.gen && e.dynamic() {
+                                let failed = r.is_none();
+                                let mut fresh = r.unwrap_or_default();
+                                freshen_radio(&mut fresh);
+                                // The playlist's radio is mostly the playlist: drop what the queue
+                                // already holds (including the unshuffled snapshot).
+                                let mut have: std::collections::HashSet<String> = e
+                                    .queue
+                                    .iter()
+                                    .chain(e.orig.iter().flatten())
+                                    .map(|t| t.id.clone())
+                                    .collect();
+                                fresh.retain(|t| have.insert(t.id.clone()));
+                                if fresh.is_empty() && !failed {
+                                    e.suggest_dry = Some((gen, anchor));
+                                }
+                                let pivot = e.suggestion_pivot();
+                                let added = interleave_suggestions(&mut e.queue, pivot, fresh);
+                                if added > 0 {
+                                    log(0, "suggest", format!("dynamic shuffle lined up {added} suggestions"));
+                                    e.publish_queue();
+                                }
+                            }
+                        }
+                        Cmd::StreamResult(seq, id, r) => {
+                            if let Ok(s) = &r {
+                                e.streams.lock().unwrap_or_else(|p| p.into_inner()).put(&id, s);
+                            }
+                            if let Some((_, i)) = e.play_resolve.filter(|(q, _)| *q == seq) {
+                                e.play_resolve = None;
+                                if e.queue.get(i).map_or(false, |t| t.id == id) {
+                                    match r {
+                                        Ok(s) => {
+                                            log(0, "stream", format!("{id}: resolved by {} (itag {})", s.client, s.itag));
+                                            e.start_playback(i, s.url, s.user_agent, &s.client, false);
+                                        }
+                                        Err(err) => {
+                                            let t = e.queue[i].clone();
+                                            e.fail_current(i, &t, &err);
+                                        }
+                                    }
+                                }
+                            } else if let Some((_, i)) = e.lookahead_resolve.filter(|(q, _)| *q == seq) {
+                                e.lookahead_resolve = None;
+                                let still_next = e.appended.is_none()
+                                    && e.got_pos
+                                    && !e.sleep_eot
+                                    && e.repeat != Repeat::One
+                                    && !e.waiting_radio
+                                    && e.play_resolve.is_none()
+                                    && e.queue.get(i).map_or(false, |t| t.id == id);
+                                match r {
+                                    Ok(s) if still_next => {
+                                        e.apply_user_agent(&s.user_agent);
+                                        if e.load(&s.url, "append") {
+                                            e.appended = Some(i);
+                                        }
+                                    }
+                                    Ok(_) => {}
+                                    Err(err) => log(1, "stream", format!("{id}: lookahead resolve failed: {err}")),
                                 }
                             }
                         }
@@ -2768,4 +3130,44 @@ pub fn connect_backend(repaint: Repaint) -> (Sender<Cmd>, Arc<Mutex<Shared>>) {
         }
     });
     (tx, shared)
+}
+
+#[cfg(test)]
+mod queue_suggestion_tests {
+    use super::*;
+
+    fn tr(id: &str) -> Track {
+        Track { id: id.into(), title: id.into(), ..Default::default() }
+    }
+
+    #[test]
+    fn radio_seed_maps_playlists_and_mixes() {
+        assert_eq!(radio_seed_for("VLPL123").as_deref(), Some("RDAMPLPL123"));
+        assert_eq!(radio_seed_for("OLAK5uy_abc").as_deref(), Some("RDAMPLOLAK5uy_abc"));
+        assert_eq!(radio_seed_for("RDCLAK5uy_x").as_deref(), Some("RDCLAK5uy_x"));
+        assert_eq!(radio_seed_for("VL"), None);
+    }
+
+    #[test]
+    fn suggestions_go_after_every_two_playlist_tracks() {
+        let mut q: Vec<Track> = (0..7).map(|i| tr(&format!("p{i}"))).collect();
+        let pivot = 0; // the playing track
+        assert_eq!(suggestion_slots(&q, pivot), vec![2, 4, 6]);
+        let fresh: Vec<Track> = (0..2).map(|i| tr(&format!("s{i}"))).collect();
+        assert_eq!(interleave_suggestions(&mut q, pivot, fresh), 2);
+        let ids: Vec<&str> = q.iter().map(|t| t.id.as_str()).collect();
+        assert_eq!(ids, vec!["p0", "p1", "s0", "p2", "p3", "s1", "p4", "p5", "p6"]);
+        assert!(q[2].suggested && q[5].suggested);
+        // A later top-up carries on after the last suggestion already in place.
+        assert_eq!(suggestion_slots(&q, pivot), vec![8]);
+    }
+
+    #[test]
+    fn autoplay_rows_are_not_suggestion_slots() {
+        let mut q: Vec<Track> = (0..5).map(|i| tr(&format!("p{i}"))).collect();
+        let mut a = tr("a0");
+        a.autoplay = true;
+        q.push(a);
+        assert_eq!(suggestion_slots(&q, 0), vec![2, 4]);
+    }
 }

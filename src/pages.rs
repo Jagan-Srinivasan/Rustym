@@ -1105,6 +1105,9 @@ impl Rustym {
         }
         if let Some(shuffle) = play {
             let tr = self.detail.as_ref().map(|d| d.tracks.clone()).unwrap_or_default();
+            // The playlist / album id feeds the queue's playlist radio (dynamic shuffle
+            // suggestions and autoplay continuation), the same as Limusic's source id.
+            let source = self.detail.as_ref().map(|d| d.playlist_id.clone()).filter(|s| !s.is_empty());
             if !tr.is_empty() {
                 if shuffle != self.snap.shuffle {
                     self.cfg.shuffle = shuffle;
@@ -1113,7 +1116,14 @@ impl Rustym {
                 }
                 let i = if shuffle { (store::now() as usize) % tr.len() } else { 0 };
                 self.record_recent(tr[i].clone());
-                let _ = self.cmd.send(Cmd::Play(tr, i));
+                match source {
+                    Some(src) => {
+                        let _ = self.cmd.send(Cmd::PlayPlaylist(tr, i, src));
+                    }
+                    None => {
+                        let _ = self.cmd.send(Cmd::Play(tr, i));
+                    }
+                }
             }
         }
         if save {
