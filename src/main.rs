@@ -1140,7 +1140,7 @@ fn setup_fonts(ctx: &egui::Context) {
     use std::path::{Path, PathBuf};
     let mut fonts = FontDefinitions::default();
 
-    let dirs = [
+    let mut dirs: Vec<&str> = vec![
         "/usr/share/fonts/noto",
         "/usr/share/fonts/truetype/noto",
         "/usr/share/fonts/opentype/noto",
@@ -1154,10 +1154,19 @@ fn setup_fonts(ctx: &egui::Context) {
         "/usr/share/fonts/truetype",
         "/usr/share/fonts/opentype",
     ];
+    // Windows ships fonts for the Indic, Arabic, Thai and CJK scripts.
+    if cfg!(windows) {
+        dirs.push(r"C:\Windows\Fonts");
+    }
     // File-name stems, in priority order. Bengali first. (The heavy CJK
     // fallbacks are discovered below but only loaded when needed.)
     let stems = [
         "NotoSansBengali", "NotoSansBengaliUI",
+        // Windows: Devanagari, Bengali, Tamil, Telugu, Kannada, Malayalam,
+        // Gujarati, Gurmukhi, Odia and Sinhala.
+        "Nirmala",
+        "LeelawUI", "LeelaUIb", // Windows: Thai
+        "tahoma", "arial", // Windows: Arabic, Hebrew, Thai, Greek, Cyrillic
         "NotoSansDevanagari", "NotoSansTamil", "NotoSansTelugu", "NotoSansKannada",
         "NotoSansMalayalam", "NotoSansGujarati", "NotoSansGurmukhi", "NotoSansOriya",
         "NotoSansSinhala", "NotoSansArabic", "NotoSansThai",
@@ -1169,8 +1178,8 @@ fn setup_fonts(ctx: &egui::Context) {
         }
     };
     for stem in stems {
-        for d in dirs {
-            for ext in ["-Regular.ttf", "-Regular.otf", "[wdth,wght].ttf", "-VF.ttf", ".ttf", "-Regular.ttc"] {
+        for &d in &dirs {
+            for ext in ["-Regular.ttf", "-Regular.otf", "[wdth,wght].ttf", "-VF.ttf", ".ttf", ".ttc", "-Regular.ttc"] {
                 push(Path::new(d).join(format!("{stem}{ext}")), &mut found);
             }
         }
@@ -1186,37 +1195,46 @@ fn setup_fonts(ctx: &egui::Context) {
         }
     };
     for stem in ["NotoSansCJK-Regular", "NotoSansCJKjp-Regular"] {
-        for d in dirs {
+        for &d in &dirs {
             for ext in ["-Regular.ttc", ".ttc", ".ttf", ".otf", "-Regular.otf"] {
                 push_cjk(Path::new(d).join(format!("{stem}{ext}")), &mut cjk);
             }
         }
     }
-    for query in [
-        ":lang=bn", ":lang=hi", ":lang=ta", ":lang=te", ":lang=kn", ":lang=ml",
-        ":lang=gu", ":lang=pa", ":lang=or", ":lang=si", ":lang=ar", ":lang=th",
-    ] {
+    // Windows CJK fonts: Chinese, Japanese and Korean. Loaded lazily like Noto CJK.
+    if cfg!(windows) {
+        for file in ["msyh.ttc", "YuGothR.ttc", "malgun.ttf"] {
+            push_cjk(Path::new(r"C:\Windows\Fonts").join(file), &mut cjk);
+        }
+    }
+    // Fontconfig is Linux-only; Windows uses the system font folder above.
+    if cfg!(not(windows)) {
+        for query in [
+            ":lang=bn", ":lang=hi", ":lang=ta", ":lang=te", ":lang=kn", ":lang=ml",
+            ":lang=gu", ":lang=pa", ":lang=or", ":lang=si", ":lang=ar", ":lang=th",
+        ] {
+            if let Ok(out) = std::process::Command::new("fc-match")
+                .args(["-f", "%{file}", query])
+                .output()
+            {
+                if out.status.success() {
+                    let f = String::from_utf8_lossy(&out.stdout).trim().to_string();
+                    if !f.is_empty() {
+                        push(PathBuf::from(f), &mut found);
+                    }
+                }
+            }
+        }
+        // A CJK font for the lazy loader, even when the stems above did not match.
         if let Ok(out) = std::process::Command::new("fc-match")
-            .args(["-f", "%{file}", query])
+            .args(["-f", "%{file}", ":lang=ja"])
             .output()
         {
             if out.status.success() {
                 let f = String::from_utf8_lossy(&out.stdout).trim().to_string();
                 if !f.is_empty() {
-                    push(PathBuf::from(f), &mut found);
+                    push_cjk(PathBuf::from(f), &mut cjk);
                 }
-            }
-        }
-    }
-    // A CJK font for the lazy loader, even when the stems above did not match.
-    if let Ok(out) = std::process::Command::new("fc-match")
-        .args(["-f", "%{file}", ":lang=ja"])
-        .output()
-    {
-        if out.status.success() {
-            let f = String::from_utf8_lossy(&out.stdout).trim().to_string();
-            if !f.is_empty() {
-                push_cjk(PathBuf::from(f), &mut cjk);
             }
         }
     }
