@@ -237,17 +237,42 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
 
+      - name: Download runtime tools (yt-dlp, deno, mpv)
+        run: |
+          $dir = "$env:RUNNER_TEMP\tools"
+          New-Item -ItemType Directory -Force -Path $dir | Out-Null
+          Invoke-WebRequest -Uri "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe" -OutFile "$dir\yt-dlp.exe"
+          Invoke-WebRequest -Uri "https://github.com/denoland/deno/releases/latest/download/deno-x86_64-pc-windows-msvc.zip" -OutFile "$dir\deno.zip"
+          Expand-Archive -Path "$dir\deno.zip" -DestinationPath $dir -Force
+          Remove-Item "$dir\deno.zip"
+          $mpv = "$dir\mpv"
+          New-Item -ItemType Directory -Force -Path $mpv | Out-Null
+          gh release download --repo shinchiro/mpv-winbuild-cmake --pattern 'mpv-x86_64-*.7z' --dir $mpv
+          7z x -y (Get-ChildItem -Filter "$mpv\mpv-x86_64-*.7z" | Select-Object -First 1).FullName -o"$mpv"
+          Get-ChildItem $dir
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+      # The C runtime is linked into rustym.exe (see .cargo/config.toml), so the
+      # zip runs on a clean Windows PC without installing anything first.
       - name: Build (release)
         run: cargo build --release --bin rustym --no-default-features --features mpris
 
-      - name: Collect artifact
+      - name: Package Windows zip
         run: |
-          mkdir dist
-          copy target\release\rustym.exe dist\
-          copy "$env:RUNNER_TEMP\mpv\libmpv-2.dll" dist\
-          ls dist
+          $out = "rustym-windows-x64"
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
+          Copy-Item target\release\rustym.exe $out
+          Copy-Item "$env:RUNNER_TEMP\mpv\libmpv-2.dll" $out
+          Copy-Item "$env:RUNNER_TEMP\tools\yt-dlp.exe" $out
+          Copy-Item "$env:RUNNER_TEMP\tools\deno.exe" $out
+          Copy-Item "$env:RUNNER_TEMP\tools\mpv\mpv.exe" $out
+          Copy-Item "$env:RUNNER_TEMP\tools\mpv\mpv.com" $out
+          Get-ChildItem $out
+          Compress-Archive -Path $out -DestinationPath "$out.zip" -Force
+          Get-ChildItem "$out.zip"
 
       - uses: actions/upload-artifact@v4
         with:
           name: rustym-windows
-          path: dist/*
+          path: rustym-windows-x64.zip
