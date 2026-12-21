@@ -245,6 +245,10 @@ jobs:
           Invoke-WebRequest -Uri "https://github.com/denoland/deno/releases/latest/download/deno-x86_64-pc-windows-msvc.zip" -OutFile "$dir\deno.zip"
           Expand-Archive -Path "$dir\deno.zip" -DestinationPath $dir -Force
           Remove-Item "$dir\deno.zip"
+          Invoke-WebRequest -Uri "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip" -OutFile "$dir\ff.zip"
+          Expand-Archive -Path "$dir\ff.zip" -DestinationPath "$dir\ff" -Force
+          $ff = (Get-ChildItem -Path "$dir\ff" -Recurse -Filter ffmpeg.exe | Select-Object -First 1).FullName
+          Copy-Item $ff "$dir\ffmpeg.exe"
           $mpv = "$dir\mpv"
           New-Item -ItemType Directory -Force -Path $mpv | Out-Null
           gh release download --repo shinchiro/mpv-winbuild-cmake --pattern 'mpv-x86_64-*.7z' --dir $mpv
@@ -268,11 +272,32 @@ jobs:
           Copy-Item "$env:RUNNER_TEMP\tools\deno.exe" $out
           Copy-Item "$env:RUNNER_TEMP\tools\mpv\mpv.exe" $out
           Copy-Item "$env:RUNNER_TEMP\tools\mpv\mpv.com" $out
+          Copy-Item "$env:RUNNER_TEMP\tools\ffmpeg.exe" $out
           Get-ChildItem $out
           Compress-Archive -Path $out -DestinationPath "$out.zip" -Force
           Get-ChildItem "$out.zip"
 
+      # One-click installer: bundles the exe, libmpv and the tools into one Setup file.
+      - name: Build installer (Inno Setup)
+        run: |
+          $ver = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"').Matches[0].Groups[1].Value
+          $iscc = @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe") |
+            Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $iscc) {
+            choco install innosetup -y --no-progress
+            $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          }
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          $env:RUSTYM_VERSION = $ver
+          $env:RUSTYM_PAYLOAD = "$PWD\rustym-windows-x64"
+          $env:RUSTYM_OUTPUT = "$PWD\dist"
+          & $iscc "packaging\windows\rustym.iss"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Get-ChildItem dist
+
       - uses: actions/upload-artifact@v4
         with:
           name: rustym-windows
-          path: rustym-windows-x64.zip
+          path: |
+            rustym-windows-x64.zip
+            dist/Rustym-Setup-*.exe

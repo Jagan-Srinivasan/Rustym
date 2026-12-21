@@ -703,8 +703,22 @@ fn find_file(dir: &std::path::Path, name: &str) -> Option<PathBuf> {
     None
 }
 
+/// Windows: do not open a console window for a child tool (the app is a GUI app).
+#[cfg(windows)]
+pub fn quiet(cmd: &mut Command) -> &mut Command {
+    use std::os::windows::process::CommandExt;
+    cmd.creation_flags(0x0800_0000) // CREATE_NO_WINDOW
+}
+
+#[cfg(not(windows))]
+pub fn quiet(cmd: &mut Command) -> &mut Command {
+    cmd
+}
+
 fn run_cmd(prog: &str, args: &[&str]) -> Result<(bool, String), String> {
-    let o = Command::new(prog)
+    let mut c = Command::new(prog);
+    quiet(&mut c);
+    let o = c
         .args(args)
         .stdin(Stdio::null())
         .output()
@@ -1002,7 +1016,9 @@ pub fn spotify_import(url: &str) -> Result<(String, Vec<Track>), String> {
 // ---------------- yt-dlp / login ----------------
 
 pub fn run_ytdlp(args: Vec<String>) -> Result<Vec<Track>, String> {
-    let out = Command::new("yt-dlp")
+    let mut yt = Command::new("yt-dlp");
+    quiet(&mut yt);
+    let out = yt
         .args(&args)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -1087,7 +1103,9 @@ pub fn run_chain(chains: Vec<Vec<String>>) -> Result<Vec<Track>, String> {
 pub fn run_playlists(chains: Vec<Vec<String>>) -> Result<Vec<RemotePl>, String> {
     let mut err = String::from("No playlists found.");
     for args in chains {
-        let out = match Command::new("yt-dlp").args(&args).stdout(Stdio::piped()).stderr(Stdio::piped()).output() {
+        let mut yt = Command::new("yt-dlp");
+        quiet(&mut yt);
+        let out = match yt.args(&args).stdout(Stdio::piped()).stderr(Stdio::piped()).output() {
             Ok(o) => o,
             Err(e) => return Err(format!("Could not run yt-dlp ({e}). Is it installed?")),
         };
@@ -1274,7 +1292,9 @@ pub fn check_cookie_file() -> Result<(), String> {
     if !cookie_file().exists() {
         return Err(format!("No cookies file found at {}", cookie_file().display()));
     }
-    let out = Command::new("yt-dlp")
+    let mut yt = Command::new("yt-dlp");
+    quiet(&mut yt);
+    let out = yt
         .arg("--cookies")
         .arg(cookie_file())
         .args([

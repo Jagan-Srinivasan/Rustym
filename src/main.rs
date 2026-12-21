@@ -1,4 +1,6 @@
 //! Rustym - simple, ad-free YouTube Music player (UI).
+// Release builds on Windows are normal windowed apps: no console window opens.
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod distro;
 mod engine;
@@ -4543,7 +4545,20 @@ fn extend_path() {
     }
 }
 
+// Release builds on Windows have no console. Attach to the calling terminal when
+// options are given so `rustym --version`, `--help` and the control commands print.
+#[cfg(windows)]
+extern "system" {
+    fn AttachConsole(process_id: u32) -> i32;
+}
+
 fn main() {
+    #[cfg(all(windows, not(debug_assertions)))]
+    if std::env::args_os().len() > 1 {
+        unsafe {
+            AttachConsole(u32::MAX);
+        }
+    }
     extend_path();
     let mut start_hidden = false;
     let mut gui_mode = false;
