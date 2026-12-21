@@ -1680,6 +1680,8 @@ struct Rustym {
     sug_dirty: bool,
     sug_t: Instant,
     show_sug: bool,
+    sug_sel: Option<usize>,
+    sug_loading: bool,
     detail: Option<ytm::Detail>,
     detail_kind: ytm::Kind,
     detail_id: String,
@@ -1799,6 +1801,8 @@ impl Rustym {
             sug_dirty: false,
             sug_t: Instant::now(),
             show_sug: false,
+            sug_sel: None,
+            sug_loading: false,
             detail: None,
             detail_kind: ytm::Kind::Album,
             detail_id: String::new(),
@@ -2251,6 +2255,7 @@ impl Rustym {
                 Msg::Suggest(id, v) => {
                     if id == self.sug_req {
                         self.suggestions = v;
+                        self.sug_loading = false;
                     }
                 }
                 Msg::Detail(id, d) => {

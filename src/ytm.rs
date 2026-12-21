@@ -849,12 +849,26 @@ pub fn suggestions(q: &str) -> Result<Vec<String>, String> {
     for key in ["searchSuggestionRenderer", "historySuggestionRenderer"] {
         for r in find_all(&resp, key) {
             let t = text_at(r, "/suggestion");
-            if !t.is_empty() && !out.contains(&t) {
-                out.push(t);
-            }
+            // normalise whitespace
+            let t = t.split_whitespace().collect::<Vec<_>>().join(" ");
+            if t.is_empty() { continue; }
+            // dedup case-insensitively
+            let low = t.to_lowercase();
+            if out.iter().any(|s| s.to_lowercase() == low) { continue; }
+            out.push(t);
         }
     }
-    out.truncate(8);
+    // Rank: exact/close prefix matches first, then others.
+    let ql = q.trim().to_lowercase();
+    out.sort_by(|a, b| {
+        let al = a.to_lowercase();
+        let bl = b.to_lowercase();
+        let a_pref = al.starts_with(&ql);
+        let b_pref = bl.starts_with(&ql);
+        if a_pref != b_pref { return b_pref.cmp(&a_pref); }
+        a.len().cmp(&b.len())
+    });
+    out.truncate(6);
     Ok(out)
 }
 

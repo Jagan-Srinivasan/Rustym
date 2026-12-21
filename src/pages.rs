@@ -950,9 +950,32 @@ impl Rustym {
                 self.sug_dirty = true;
                 self.sug_t = Instant::now();
                 self.show_sug = true;
+                self.sug_sel = None;
             }
             if resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
                 go = true;
+            }
+            // Keyboard navigation for suggestions.
+            if self.show_sug && !self.suggestions.is_empty() {
+                if ui.input(|i| i.key_pressed(egui::Key::ArrowDown)) {
+                    let n = self.suggestions.len();
+                    self.sug_sel = Some(match self.sug_sel { Some(i) => (i + 1).min(n.saturating_sub(1)), None => 0 });
+                }
+                if ui.input(|i| i.key_pressed(egui::Key::ArrowUp)) {
+                    self.sug_sel = Some(match self.sug_sel { Some(i) if i > 0 => i - 1, _ => 0 });
+                }
+                if ui.input(|i| i.key_pressed(egui::Key::Enter)) && self.sug_sel.is_some() {
+                    if let Some(i) = self.sug_sel {
+                        if i < self.suggestions.len() {
+                            pick = Some(self.suggestions[i].clone());
+                        }
+                    }
+                }
+                if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+                    self.show_sug = false;
+                    self.suggestions.clear();
+                    self.sug_sel = None;
+                }
             }
             if ui.add_sized([136.0, 52.0], m3_filled(th, ic::SEARCH, "Search")).clicked() {
                 go = true;
@@ -965,34 +988,62 @@ impl Rustym {
             if q.chars().count() >= 2 {
                 self.sug_req += 1;
                 let id = self.sug_req;
+                self.sug_loading = true;
+                self.sug_sel = None;
                 self.bg(ctx, move || match ytm::suggestions(&q) {
                     Ok(v) => Msg::Suggest(id, v),
                     Err(_) => Msg::Suggest(id, vec![]),
                 });
             } else {
                 self.suggestions.clear();
+                self.sug_loading = false;
+                self.sug_sel = None;
             }
         } else if self.sug_dirty {
             ctx.request_repaint_after(Duration::from_millis(250));
         }
-        if self.show_sug && !self.suggestions.is_empty() {
-            ui.add_space(6.0);
-            egui::Frame::none().fill(th.card).rounding(20.0).inner_margin(Margin::symmetric(8.0, 8.0)).show(ui, |ui| {
-                ui.set_width(ui.available_width().min(600.0));
-                for s in self.suggestions.iter() {
-                    if ui
-                        .add_sized(
-                            [ui.available_width(), 40.0],
-                            egui::Button::new(icon_text(ic::SEARCH, s, 14.5, th.text))
-                                .fill(Color32::TRANSPARENT)
-                                .rounding(14.0),
-                        )
-                        .clicked()
-                    {
-                        pick = Some(s.clone());
+        if self.show_sug && (self.sug_loading || !self.suggestions.is_empty()) {
+            ui.add_space(4.0);
+            egui::Frame::none()
+                .fill(th.card2)
+                .rounding(16.0)
+                .stroke(Stroke::new(1.0_f32, outline(th)))
+                .shadow(egui::epaint::Shadow {
+                    offset: Vec2::new(0.0, 6.0),
+                    blur: 16.0,
+                    spread: 0.0,
+                    color: Color32::from_black_alpha(80),
+                })
+                .inner_margin(Margin::symmetric(6.0, 6.0))
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width().min(600.0));
+                    if self.sug_loading && self.suggestions.is_empty() {
+                        ui.horizontal(|ui| {
+                            spin(ui, th);
+                            ui.label(RichText::new("Searching…").size(13.0).color(th.dim));
+                        });
+                        return;
                     }
-                }
-            });
+                    for (i, s) in self.suggestions.iter().enumerate() {
+                        let highlighted = self.sug_sel == Some(i);
+                        let bg = if highlighted { th.card } else { Color32::TRANSPARENT };
+                        let r = ui.add_sized(
+                            [ui.available_width(), 32.0],
+                            egui::Button::new(icon_text(ic::SEARCH, s, 13.5, th.text))
+                                .fill(bg)
+                                .rounding(10.0),
+                        );
+                        if r.hovered() {
+                            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                        }
+                        if r.clicked() {
+                            pick = Some(s.clone());
+                        }
+                    }
+                    if self.suggestions.is_empty() && !self.sug_loading {
+                        ui.label(RichText::new("No suggestions").size(13.0).color(th.dim));
+                    }
+                });
         } else if self.show_sug && self.query.trim().is_empty() && !self.cfg.recent_queries.is_empty() {
             // No typing yet: offer recent searches instead of an empty box.
             ui.add_space(4.0);
