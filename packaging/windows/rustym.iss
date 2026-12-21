@@ -28,7 +28,7 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 OutputDir={#RUSTYM_OUTPUT}
 OutputBaseFilename=Rustym-Setup-{#RUSTYM_VERSION}
-SetupIconFile=..\..\assets\favicons\favicon.ico
+SetupIconFile=..\..\assets\icons\rustym.ico
 UninstallDisplayName={#MyAppName}
 UninstallDisplayIcon={app}\rustym.exe
 Compression=lzma2/max
@@ -49,10 +49,11 @@ Source: "{#RUSTYM_PAYLOAD}\deno.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#RUSTYM_PAYLOAD}\mpv.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#RUSTYM_PAYLOAD}\mpv.com"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#RUSTYM_PAYLOAD}\ffmpeg.exe"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist
+Source: "..\..\assets\icons\rustym.ico"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
-Name: "{userprograms}\{#MyAppName}"; Filename: "{app}\rustym.exe"; WorkingDir: "{app}"; IconFilename: "{app}\rustym.exe"
-Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\rustym.exe"; WorkingDir: "{app}"; IconFilename: "{app}\rustym.exe"; Tasks: desktopicon
+Name: "{userprograms}\{#MyAppName}"; Filename: "{app}\rustym.exe"; WorkingDir: "{app}"; IconFilename: "{app}\rustym.ico"
+Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\rustym.exe"; WorkingDir: "{app}"; IconFilename: "{app}\rustym.ico"; Tasks: desktopicon
 
 [Run]
 Filename: "{app}\rustym.exe"; Description: "Launch {#MyAppName}"; Flags: nowait postinstall skipifsilent

@@ -372,13 +372,18 @@ pub fn tz_offset() -> i64 {
     static TZ: std::sync::OnceLock<i64> = std::sync::OnceLock::new();
     *TZ.get_or_init(|| {
         #[cfg(windows)]
-        let s = Command::new("powershell")
-            .args(["-NoProfile", "-Command", "(Get-Date).ToString('zzz')"])
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .output()
-            .map(|o| String::from_utf8_lossy(&o.stdout).trim().replace(':', "").to_string())
-            .unwrap_or_default();
+        let s = {
+            // quiet(): no black console window flashes at startup.
+            let mut c = Command::new("powershell");
+            quiet(&mut c);
+            c.args(["-NoProfile", "-Command", "(Get-Date).ToString('zzz')"])
+                .stdin(Stdio::null())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::null())
+                .output()
+                .map(|o| String::from_utf8_lossy(&o.stdout).trim().replace(':', "").to_string())
+                .unwrap_or_default()
+        };
         #[cfg(not(windows))]
         let s = Command::new("date")
             .arg("+%z")
@@ -401,11 +406,15 @@ pub fn tz_offset() -> i64 {
 /// Local hour (0-23) for the time-of-day greeting.
 pub fn local_hour() -> u32 {
     #[cfg(windows)]
-    let out = Command::new("powershell")
-        .args(["-NoProfile", "-Command", "(Get-Date).Hour"])
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .output();
+    let out = {
+        let mut c = Command::new("powershell");
+        quiet(&mut c);
+        c.args(["-NoProfile", "-Command", "(Get-Date).Hour"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .output()
+    };
     #[cfg(not(windows))]
     let out = Command::new("date").arg("+%H").stdout(Stdio::piped()).stderr(Stdio::null()).output();
     out.ok()

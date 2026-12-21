@@ -32,6 +32,10 @@ tao = { version = "0.30", optional = true }
 libc = "0.2"
 ksni = { version = "0.2.2", optional = true }
 
+# Embeds the app icon into the Windows exe (Explorer, shortcuts, taskbar).
+[target.'cfg(windows)'.build-dependencies]
+winresource = "0.1"
+
 [features]
 default = ["mpris", "webview-login", "tray"]
 mpris = ["dep:souvlaki"]
