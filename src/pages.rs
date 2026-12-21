@@ -14,137 +14,156 @@ fn fmt_hms(secs: f64) -> String {
     }
 }
 
-/// Artwork with a soft accent glow ring behind it.
-fn glow_art(ui: &mut egui::Ui, th: Theme, id: &str, art: Rect) {
+/// Artwork with a soft, breathing accent halo behind it while playing.
+fn glow_art(ui: &mut egui::Ui, th: Theme, id: &str, art: Rect, playing: bool) {
+    let t = ui.input(|i| i.time) as f32;
+    let pulse = if playing { 0.5 + 0.5 * (t * 1.6).sin() } else { 0.0 };
     let p = ui.painter();
-    p.rect_filled(art.expand(6.0), 22.0, th.accent.gamma_multiply(0.14));
-    p.rect_filled(art.expand(2.0), 20.0, th.accent.gamma_multiply(0.28));
-    thumb(ui, id, art, 18.0);
-}
-
-/// Big rounded accent pill for Play / Pause (the hero action button).
-pub(crate) fn play_pill(th: Theme, label: &str) -> egui::Button<'static> {
-    let fg = if th.light { Color32::WHITE } else { Color32::from_rgb(20, 15, 11) };
-    egui::Button::new(RichText::new(label.to_string()).size(14.5).strong().color(fg))
-        .fill(th.accent)
-        .rounding(15.0)
-}
-
-/// Play / Pause pill for the Now Playing hero, with a FIXED width: both
-/// labels are measured up front and the wider one is reserved, so toggling
-/// playback can never reflow the hero actions row. ("❚❚ Pause" is wider than
-/// "▶ Play" — the width change used to shift every ring button and was
-/// reported as "the vinyl player moves when the play button changes".)
-pub(crate) fn play_pause_pill(ui: &egui::Ui, th: Theme, playing: bool) -> egui::Button<'static> {
-    let fg = if th.light { Color32::WHITE } else { Color32::from_rgb(20, 15, 11) };
-    let font = FontId::proportional(14.5);
-    let pad = ui.style().spacing.button_padding.x;
-    let w = ui.ctx().fonts(|f| {
-        let pause = f.layout_no_wrap("❚❚  Pause".to_owned(), font.clone(), Color32::WHITE).rect.width();
-        let play = f.layout_no_wrap("▶  Play".to_owned(), font, Color32::WHITE).rect.width();
-        pause.max(play) + 2.0 * pad + 2.0
-    });
-    egui::Button::new(
-        RichText::new(if playing { "❚❚  Pause" } else { "▶  Play" })
-            .size(14.5)
-            .strong()
-            .color(fg),
-    )
-    .fill(th.accent)
-    .rounding(15.0)
-    .min_size(Vec2::new(w, 0.0))
-}
-
-/// Small outlined circle button (heart / lyrics / visualiser / queue).
-fn ring_btn(ui: &mut egui::Ui, th: Theme, glyph: &str, active: bool) -> egui::Response {
-    let (rect, resp) = ui.allocate_exact_size(Vec2::splat(40.0), Sense::click());
-    let k = ui.ctx().animate_bool(resp.id, resp.hovered());
-    let p = ui.painter();
-    let c = rect.center();
-    if active {
-        p.circle_filled(c, 19.0, th.accent.gamma_multiply(0.14));
-    } else if k > 0.01 {
-        p.circle_filled(c, 19.0, th.accent.gamma_multiply(0.07 * k));
+    // Layered blur-like halo: no hard ring, just a soft fade into the card.
+    for i in 0..5 {
+        let grow = 4.0 + i as f32 * 6.0 + 4.0 * pulse;
+        let a = 0.11 - i as f32 * 0.022 + 0.03 * pulse;
+        p.rect_filled(art.expand(grow), 24.0 + grow, th.accent.gamma_multiply(a.max(0.012)));
     }
-    p.circle_stroke(c, 19.5, Stroke::new(1.4_f32, if active { th.accent } else { th.dim2.gamma_multiply(0.7 + 0.3 * k) }));
-    p.text(c, Align2::CENTER_CENTER, glyph, FontId::proportional(15.0), if active { th.accent } else { lerp_col(th.dim2, th.text, k) });
+    thumb(ui, id, art, 24.0);
+}
+
+/// Filled accent pill for Play all (the hero action button), with a play icon.
+pub(crate) fn play_pill(th: Theme, label: &str) -> egui::Button<'static> {
+    egui::Button::new(icon_text(ic::PLAY, label, 14.0, on_accent(th)))
+        .fill(th.accent)
+        .rounding(19.0)
+        .min_size(Vec2::new(0.0, 38.0))
+}
+
+/// Play / Pause pill for the Now Playing hero, with a FIXED width so toggling
+/// playback never reflows the hero action row.
+pub(crate) fn play_pause_pill(_ui: &egui::Ui, th: Theme, playing: bool) -> egui::Button<'static> {
+    let glyph = if playing { ic::PAUSE } else { ic::PLAY };
+    let label = if playing { "Pause" } else { "Play" };
+    egui::Button::new(icon_text(glyph, label, 14.5, on_accent(th)))
+        .fill(th.accent)
+        .rounding(24.0)
+        .min_size(Vec2::new(138.0, 46.0))
+}
+
+/// Material 3 tonal icon button (heart / lyrics / vinyl / visualiser / add / queue).
+/// `glyph` is a Material Icons code point.
+fn ring_btn(ui: &mut egui::Ui, th: Theme, glyph: &str, active: bool) -> egui::Response {
+    let (rect, resp) = ui.allocate_exact_size(Vec2::splat(46.0), Sense::click());
+    let k = anim_bool(ui, resp.id.with("h"), resp.hovered());
+    let ak = anim_bool(ui, resp.id.with("a"), active);
+    let press = anim_bool(ui, resp.id.with("p"), resp.is_pointer_button_down_on());
+    let p = ui.painter().clone();
+    let c = rect.center();
+    let fill = lerp_col(lerp_col(th.card2, lerp_col(th.card2, th.text, 0.08), k), th.accent, ak);
+    p.circle_filled(c, 23.0, fill);
+    if ak < 0.99 {
+        p.circle_stroke(c, 23.0, Stroke::new(1.0_f32, lerp_col(outline(th), th.accent, ak)));
+    }
+    if press > 0.01 {
+        p.circle_filled(c, 23.0, th.text.gamma_multiply(0.06 * press * (1.0 - ak)));
+    }
+    let col = lerp_col(lerp_col(th.dim2, th.text, k), on_accent(th), ak);
+    p.text(c, Align2::CENTER_CENTER, glyph, icon_font(22.0), col);
+    ripple(ui, &resp, rect, 23.0, th.accent);
     if resp.hovered() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
     }
     resp
 }
 
-/// A vinyl record with grooves, a slowly rotating sheen while playing, and a
-/// mini equaliser underneath fed by the live audio levels.
+/// A Material vinyl record with rounded grooves, a rotating sheen, an accent label
+/// and an animated mini equaliser underneath.
 fn vinyl(ui: &mut egui::Ui, th: Theme, size: f32, playing: bool, levels: &[f32]) {
     let (rect, _) = ui.allocate_exact_size(Vec2::new(size, size + 64.0), Sense::hover());
-    // Clip everything to the allocated rect so the record can never spill
-    // outside the Now Playing card.
     let p = ui.painter_at(rect);
     let c = Pos2::new(rect.center().x, rect.top() + size / 2.0);
     let r = size / 2.0;
-    // Record body + grooves
-    p.circle_filled(c, r, Color32::from_rgb(13, 11, 9));
-    for i in 1..7 {
-        let rr = r * (0.28 + 0.68 * i as f32 / 7.0);
-        p.circle_stroke(c, rr, Stroke::new(1.0_f32, Color32::from_white_alpha(9)));
-    }
-    p.circle_stroke(c, r - 1.0, Stroke::new(1.2_f32, th.accent.gamma_multiply(0.10)));
-    // Sheen wedge rotating while playing
     let t = ui.ctx().input(|i| i.time) as f32;
+    let pulse = if playing { 0.5 + 0.5 * (t * 1.8).sin() } else { 0.0 };
+    p.circle_filled(c, r + 6.0 + 4.0 * pulse, th.accent.gamma_multiply(0.10 + 0.06 * pulse));
+    p.circle_filled(c, r, Color32::from_rgb(20, 18, 22));
+    for i in 1..7 {
+        let rr = r * (0.30 + 0.64 * i as f32 / 7.0);
+        p.circle_stroke(c, rr, Stroke::new(1.0_f32, Color32::from_white_alpha(10)));
+    }
+    p.circle_stroke(c, r - 1.0, Stroke::new(1.5_f32, th.accent.gamma_multiply(0.22)));
+    // Sheen wedge rotating while playing.
     let a0 = if playing { t * 0.9 } else { 0.6 };
     for k in 0..10 {
         let a = a0 + k as f32 * 0.05;
         let (s, co) = a.sin_cos();
-        let r1 = r * 0.34;
+        let r1 = r * 0.36;
         let r2 = r * (0.88 + 0.03 * (k % 3) as f32);
-        let fade = (1.0 - k as f32 / 10.0) * 0.10;
+        let fade = (1.0 - k as f32 / 10.0) * 0.11;
         p.line_segment(
             [Pos2::new(c.x + co * r1, c.y + s * r1), Pos2::new(c.x + co * r2, c.y + s * r2)],
             Stroke::new(2.0_f32, Color32::from_white_alpha((fade * 255.0) as u8)),
         );
     }
-    // Centre label in the accent colour, with a spindle hole.
-    p.circle_filled(c, r * 0.26, th.accent);
-    p.circle_stroke(c, r * 0.26, Stroke::new(1.0_f32, Color32::from_black_alpha(32)));
-    p.circle_filled(c, r * 0.035, Color32::from_rgb(13, 11, 9));
+    // Accent label with a music note, plus the spindle.
+    p.circle_filled(c, r * 0.28, th.accent);
+    p.text(c, Align2::CENTER_CENTER, ic::NOTE, icon_font((r * 0.26).clamp(14.0, 44.0)), on_accent(th));
+    p.circle_filled(c, r * 0.04, Color32::from_rgb(20, 18, 22));
 
-    // Mini equaliser underneath.
+    // Mini equaliser underneath: accent bars while playing, a calm dim wave when paused.
     let n = 32;
     let gap = 3.0;
     let bw = ((rect.width() - gap * (n as f32 - 1.0)) / n as f32).max(1.0);
     let base = rect.bottom() - 30.0;
+    let silent = levels.is_empty() || (levels.iter().sum::<f32>() / levels.len() as f32) < 0.04;
     for i in 0..n {
-        let v = levels.get(i * BANDS / n).copied().unwrap_or(0.05);
-        let h = (v * 34.0).max(2.5);
+        let (h, col) = if silent {
+            let ph = t * 1.6 + i as f32 * 0.34;
+            (5.0 + 8.0 * (0.5 + 0.5 * ph.sin()), th.text.gamma_multiply(0.13))
+        } else {
+            let v = levels.get(i * BANDS / n).copied().unwrap_or(0.05);
+            ((v * 34.0).max(4.0), th.accent.gamma_multiply(0.45 + 0.55 * v))
+        };
         let x = rect.left() + i as f32 * (bw + gap);
         let rr = Rect::from_min_max(Pos2::new(x, base - h), Pos2::new(x + bw, base));
-        p.rect_filled(rr, bw / 2.0, th.accent.gamma_multiply(0.35 + 0.6 * v));
+        p.rect_filled(rr, bw / 2.0, col);
+    }
+    if silent {
+        ui.ctx().request_repaint_after(Duration::from_millis(90));
     }
 }
 
-/// Album / artist / playlist / song tile with a square picture.
+/// Album / artist / playlist / song tile: Material card with rounded cover and FAB.
 pub fn media_card(ui: &mut egui::Ui, th: Theme, c: &ytm::Card, w: f32) -> egui::Response {
-    let h = w + 50.0;
+    let pad = 10.0;
+    let h = w + 54.0;
     let (rect, resp) = ui.allocate_exact_size(Vec2::new(w, h), Sense::click());
-    let k = ui.ctx().animate_bool(resp.id, resp.hovered());
-    let p = ui.painter();
-    p.rect_filled(rect, 12.0, lerp_col(th.card, th.card2, k));
-    let img = Rect::from_min_size(rect.min + Vec2::splat(8.0), Vec2::splat(w - 16.0));
-    let rad = if c.kind == ytm::Kind::Artist { (w - 16.0) / 2.0 } else { 10.0 };
+    let k = anim_bool(ui, resp.id.with("h"), resp.hovered());
+    let press = anim_bool(ui, resp.id.with("p"), resp.is_pointer_button_down_on());
+    let p = ui.painter().clone();
+    if k > 0.01 {
+        soft_shadow(&p, rect.shrink(4.0), 20.0, (80.0 * k) as u8, 4.0 + 4.0 * k, 18.0);
+    }
+    p.rect_filled(rect, 20.0, lerp_col(th.card, th.card2, k));
+    let img = Rect::from_min_size(rect.min + Vec2::splat(pad), Vec2::splat(w - pad * 2.0));
+    let rad = if c.kind == ytm::Kind::Artist { (w - pad * 2.0) / 2.0 } else { 16.0 };
     if c.thumb.is_empty() {
         p.rect_filled(img, rad, th.card2);
+        p.text(img.center(), Align2::CENTER_CENTER, ic::ALBUM, icon_font(40.0), th.dim);
     } else {
-        // centre-crop to fill the square tile instead of stretching wide / tall pictures
         cover_image(ui, &c.thumb, img, rad);
     }
-    let p = ui.painter();
+    let p = ui.painter().clone();
     if c.kind != ytm::Kind::Artist {
-        play_bubble(p, th, img.right_bottom() + Vec2::new(-26.0, -26.0 + 6.0 * (1.0 - k)), k);
+        if k > 0.01 {
+            p.rect_filled(img, 16.0, Color32::from_black_alpha((50.0 * k) as u8));
+        }
+        play_bubble(&p, th, img.right_bottom() + Vec2::new(-28.0, -28.0 + 8.0 * (1.0 - k)), k);
     }
-    let tw = w - 20.0;
-    ellipsis_text(p, Pos2::new(rect.left() + 10.0, img.bottom() + 16.0), &c.title, FontId::proportional(13.5), th.text, tw);
-    ellipsis_text(p, Pos2::new(rect.left() + 10.0, img.bottom() + 34.0), &c.sub, FontId::proportional(12.0), th.dim, tw);
+    if press > 0.01 {
+        p.rect_filled(rect, 20.0, Color32::from_black_alpha((18.0 * press) as u8));
+    }
+    let tw = w - 22.0;
+    ellipsis_text(&p, Pos2::new(rect.left() + 11.0, img.bottom() + 20.0), &c.title, medium_id(14.0), th.text, tw);
+    ellipsis_text(&p, Pos2::new(rect.left() + 11.0, img.bottom() + 38.0), &c.sub, FontId::proportional(12.5), th.dim, tw);
+    ripple(ui, &resp, rect, 20.0, th.text);
     if resp.hovered() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
     }
@@ -174,15 +193,7 @@ impl Rustym {
     }
 
     pub(crate) fn pill(&self, ui: &mut egui::Ui, text: &str, active: bool) -> egui::Response {
-        let th = self.theme;
-        let col = if active { th.accent } else { th.dim2 };
-        let mut b = egui::Button::new(RichText::new(text).size(12.0).color(col)).rounding(12.0);
-        b = if active { b.fill(th.accent.gamma_multiply(0.16)) } else { b.fill(th.card) };
-        let r = ui.add(b);
-        if r.hovered() {
-            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-        }
-        r
+        chip(ui, self.theme, "", text, active)
     }
 
     pub(crate) fn yt_removable(&self) -> bool {
@@ -599,22 +610,36 @@ impl Rustym {
         if expired {
             self.toast = None;
         }
-        if let Some((msg, _)) = &self.toast {
+        if let Some((msg, t0)) = &self.toast {
+            // Material snackbar: slides up and fades in, then fades out.
+            let age = t0.elapsed().as_secs_f32();
+            let appear = ease_out((age / 0.22).clamp(0.0, 1.0));
+            let leave = ease_out(((3.5 - age) / 0.25).clamp(0.0, 1.0));
+            let a = appear.min(leave);
+            let dy = (1.0 - appear) * 18.0 + (1.0 - leave) * 10.0;
             egui::Area::new(egui::Id::new("toast"))
-                .anchor(Align2::CENTER_BOTTOM, [0.0, -108.0])
+                .anchor(Align2::CENTER_BOTTOM, [0.0, -126.0 + dy])
                 .interactable(false)
                 .show(ctx, |ui| {
-                    egui::Frame::popup(ui.style()).show(ui, |ui| {
-                        ui.label(RichText::new(msg).size(14.0));
-                    });
+                    egui::Frame::none()
+                        .fill(Color32::from_rgba_unmultiplied(46, 44, 52, (242.0 * a) as u8))
+                        .rounding(14.0)
+                        .inner_margin(Margin::symmetric(16.0, 11.0))
+                        .show(ui, |ui| {
+                            ui.label(icon_text(ic::INFO, msg, 13.5, Color32::from_white_alpha((255.0 * a) as u8)));
+                        });
                 });
-            ctx.request_repaint_after(Duration::from_millis(500));
+            ctx.request_repaint_after(Duration::from_millis(16));
         }
     }
 
     pub(crate) fn help_window(&mut self, ctx: &egui::Context) {
+        let th = self.theme;
         let mut open = self.help_open;
         egui::Window::new("Keyboard shortcuts").open(&mut open).collapsible(false).resizable(false).show(ctx, |ui| {
+            ui.set_min_width(430.0);
+            ui.label(RichText::new("Keyboard shortcuts").font(bold_id(20.0)).color(th.text));
+            ui.add_space(8.0);
             for (k, d) in [
                 ("Space", "Play / pause"),
                 ("← / →", "Seek 5 seconds"),
@@ -631,9 +656,16 @@ impl Rustym {
                 ("Right-click a song", "Play next, queue, like, radio, artist, album"),
             ] {
                 ui.horizontal(|ui| {
-                    ui.add_sized([150.0, 20.0], egui::Label::new(RichText::new(k).strong()));
-                    ui.label(d);
+                    egui::Frame::none()
+                        .fill(th.card)
+                        .rounding(10.0)
+                        .inner_margin(Margin::symmetric(10.0, 5.0))
+                        .show(ui, |ui| {
+                            ui.add_sized([150.0, 18.0], egui::Label::new(RichText::new(k).font(bold_id(12.5)).color(th.accent)));
+                        });
+                    ui.label(RichText::new(d).size(13.5).color(th.text));
                 });
+                ui.add_space(2.0);
             }
         });
         self.help_open = open;
@@ -649,85 +681,114 @@ impl Rustym {
         let mut sleep: Option<Option<u64>> = None;
         let mut sleep_eot: Option<bool> = None;
         egui::Window::new("Sound").open(&mut open).collapsible(false).resizable(false).show(ctx, |ui| {
-            ui.set_min_width(420.0);
-            ui.horizontal(|ui| {
-                ui.label("Tempo");
-                ui.add(egui::Slider::new(&mut fx.speed, 0.5..=2.0).step_by(0.05).suffix("×"));
-            });
-            ui.horizontal(|ui| {
-                ui.label("Pitch");
-                ui.add(egui::Slider::new(&mut fx.pitch, -12.0..=12.0).step_by(0.5).suffix(" st"));
-            });
-            ui.horizontal(|ui| {
-                ui.label("Reverb");
-                for (i, n) in REVERBS.iter().enumerate() {
-                    ui.selectable_value(&mut fx.reverb, i as u8, *n);
-                }
-            });
-            ui.horizontal(|ui| {
-                ui.checkbox(&mut fx.eight_d, "8D audio (sound circles around your head - use headphones)");
-            });
-            if fx.eight_d {
+            ui.set_min_width(440.0);
+            ui.label(icon_text(ic::TUNE, "Sound", 20.0, th.text));
+            ui.add_space(6.0);
+            egui::Frame::none().fill(th.card).rounding(20.0).inner_margin(Margin::same(16.0)).show(ui, |ui| {
+                ui.set_width(ui.available_width());
                 ui.horizontal(|ui| {
-                    ui.label("8D speed");
-                    ui.add(egui::Slider::new(&mut fx.eight_d_hz, 0.05..=0.5).step_by(0.01).suffix(" Hz"));
+                    ui.label(RichText::new("Tempo").color(th.dim2));
+                    ui.add(egui::Slider::new(&mut fx.speed, 0.5..=2.0).step_by(0.05).suffix("×"));
                 });
-            }
-            ui.checkbox(&mut fx.normalize, "Loudness normalisation (same volume for every song)");
-            ui.separator();
-            ui.checkbox(&mut fx.eq_on, "Equaliser");
-            ui.horizontal(|ui| {
-                for (name, v) in [
-                    ("Flat", [0.0f32; 10]),
-                    ("Bass boost", [6.0, 5.0, 4.0, 2.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]),
-                    ("Vocal", [-2.0, -2.0, -1.0, 1.0, 3.0, 4.0, 3.0, 1.0, 0.0, -1.0]),
-                    ("Treble", [0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 2.0, 4.0, 5.0, 6.0]),
-                    ("Rock", [5.0, 4.0, 2.0, -1.0, -2.0, -1.0, 2.0, 4.0, 5.0, 5.0]),
-                ] {
-                    if ui.button(name).clicked() {
-                        fx.eq = v;
-                        fx.eq_on = name != "Flat";
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new("Pitch").color(th.dim2));
+                    ui.add(egui::Slider::new(&mut fx.pitch, -12.0..=12.0).step_by(0.5).suffix(" st"));
+                });
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new("Reverb").color(th.dim2));
+                    for (i, n) in REVERBS.iter().enumerate() {
+                        if chip(ui, th, "", n, fx.reverb == i as u8).clicked() {
+                            fx.reverb = i as u8;
+                        }
                     }
-                }
-            });
-            ui.horizontal(|ui| {
-                let labels = ["31", "62", "125", "250", "500", "1k", "2k", "4k", "8k", "16k"];
-                for i in 0..10 {
-                    ui.vertical(|ui| {
-                        ui.add(egui::Slider::new(&mut fx.eq[i], -12.0..=12.0).vertical().show_value(false));
-                        ui.label(RichText::new(labels[i]).size(11.0).color(th.dim));
+                });
+                ui.add_space(4.0);
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new("8D audio (sound circles around your head - use headphones)").size(13.0).color(th.text));
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if m3_switch(ui, th, &mut fx.eight_d).changed() {}
+                    });
+                });
+                if fx.eight_d {
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new("8D speed").color(th.dim2));
+                        ui.add(egui::Slider::new(&mut fx.eight_d_hz, 0.05..=0.5).step_by(0.01).suffix(" Hz"));
                     });
                 }
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new("Loudness normalisation (same volume for every song)").size(13.0).color(th.text));
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if m3_switch(ui, th, &mut fx.normalize).changed() {}
+                    });
+                });
             });
-            ui.horizontal(|ui| {
-                if ui.button("Slowed + reverb").clicked() {
-                    fx.speed = 0.85;
-                    fx.reverb = 2;
-                }
-                if ui.button("Reset all").clicked() {
-                    fx = Fx::default();
-                }
-            });
-            ui.separator();
-            ui.label(RichText::new("Sleep timer").strong());
-            if let Some(left) = self.snap.sleep_left {
-                ui.label(format!("Pausing in {} min {:02} s", left / 60, left % 60));
-            } else if self.snap.sleep_eot {
-                ui.label("Stopping at the end of this song");
-            }
-            ui.horizontal_wrapped(|ui| {
-                for m in [15u64, 30, 45, 60, 90] {
-                    if ui.button(format!("{m} min")).clicked() {
-                        sleep = Some(Some(m));
+            ui.add_space(10.0);
+            egui::Frame::none().fill(th.card).rounding(20.0).inner_margin(Margin::same(16.0)).show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.horizontal(|ui| {
+                    ui.label(icon_text(ic::EQ, "Equaliser", 14.0, th.text));
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if m3_switch(ui, th, &mut fx.eq_on).changed() {}
+                    });
+                });
+                ui.add_space(4.0);
+                ui.horizontal_wrapped(|ui| {
+                    for (name, v) in [
+                        ("Flat", [0.0f32; 10]),
+                        ("Bass boost", [6.0, 5.0, 4.0, 2.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]),
+                        ("Vocal", [-2.0, -2.0, -1.0, 1.0, 3.0, 4.0, 3.0, 1.0, 0.0, -1.0]),
+                        ("Treble", [0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 2.0, 4.0, 5.0, 6.0]),
+                        ("Rock", [5.0, 4.0, 2.0, -1.0, -2.0, -1.0, 2.0, 4.0, 5.0, 5.0]),
+                    ] {
+                        if chip(ui, th, "", name, fx.eq_on && fx.eq == v).clicked() {
+                            fx.eq = v;
+                            fx.eq_on = name != "Flat";
+                        }
                     }
+                });
+                ui.horizontal(|ui| {
+                    let labels = ["31", "62", "125", "250", "500", "1k", "2k", "4k", "8k", "16k"];
+                    for i in 0..10 {
+                        ui.vertical(|ui| {
+                            ui.add(egui::Slider::new(&mut fx.eq[i], -12.0..=12.0).vertical().show_value(false));
+                            ui.label(RichText::new(labels[i]).size(11.0).color(th.dim));
+                        });
+                    }
+                });
+                ui.horizontal(|ui| {
+                    if chip(ui, th, ic::SPEED, "Slowed + reverb", false).clicked() {
+                        fx.speed = 0.85;
+                        fx.reverb = 2;
+                    }
+                    if chip(ui, th, ic::REFRESH, "Reset all", false).clicked() {
+                        fx = Fx::default();
+                    }
+                });
+            });
+            ui.add_space(10.0);
+            egui::Frame::none().fill(th.card).rounding(20.0).inner_margin(Margin::same(16.0)).show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.label(icon_text(ic::BEDTIME, "Sleep timer", 14.0, th.text));
+                if let Some(left) = self.snap.sleep_left {
+                    ui.label(RichText::new(format!("Pausing in {} min {:02} s", left / 60, left % 60)).size(12.5).color(th.accent));
+                } else if self.snap.sleep_eot {
+                    ui.label(RichText::new("Stopping at the end of this song").size(12.5).color(th.accent));
                 }
-                if ui.button("End of song").clicked() {
-                    sleep_eot = Some(true);
-                }
-                if ui.button("Off").clicked() {
-                    sleep = Some(None);
-                    sleep_eot = Some(false);
-                }
+                ui.add_space(4.0);
+                ui.horizontal_wrapped(|ui| {
+                    for m in [15u64, 30, 45, 60, 90] {
+                        if chip(ui, th, "", &format!("{m} min"), self.snap.sleep_left.is_some_and(|l| l <= m * 60)).clicked() {
+                            sleep = Some(Some(m));
+                        }
+                    }
+                    if chip(ui, th, ic::QUEUE, "End of song", self.snap.sleep_eot).clicked() {
+                        sleep_eot = Some(true);
+                    }
+                    if chip(ui, th, ic::CLOSE, "Off", false).clicked() {
+                        sleep = Some(None);
+                        sleep_eot = Some(false);
+                    }
+                });
             });
         });
         if fx != self.cfg.fx {
@@ -754,62 +815,78 @@ impl Rustym {
         let mut mv: Option<(usize, usize)> = None;
         let mut clear = false;
         let mut save = false;
+        let mut close = false;
         let q = self.snap.queue.clone();
         let idx = self.snap.idx;
         egui::SidePanel::right("queue")
-            .exact_width(330.0)
+            .exact_width(344.0)
             .resizable(false)
-            .frame(egui::Frame::none().fill(th.panel).inner_margin(Margin::symmetric(14.0, 16.0)))
+            .frame(egui::Frame::none().fill(th.panel).inner_margin(Margin::same(16.0)))
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new("Queue").size(20.0).strong().color(th.text));
+                    ui.label(icon_text(ic::QUEUE, "Queue", 21.0, th.text));
                     ui.label(RichText::new(format!("{} songs", q.len())).size(12.0).color(th.dim));
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if glyph_btn(ui, th, ic::CLOSE, 36.0, false).clicked() {
+                            close = true;
+                        }
+                    });
                 });
-                ui.horizontal(|ui| {
-                    if ui.small_button("Clear upcoming").clicked() {
+                ui.add_space(8.0);
+                ui.horizontal_wrapped(|ui| {
+                    if chip(ui, th, ic::DELETE, "Clear upcoming", false).clicked() {
                         clear = true;
                     }
-                    if ui.small_button("Save as playlist").clicked() {
+                    if chip(ui, th, ic::SAVE, "Save as playlist", false).clicked() {
                         save = true;
                     }
                 });
-                ui.add_space(6.0);
+                ui.add_space(10.0);
                 if q.is_empty() {
                     ui.label(RichText::new("Nothing queued. Right-click a song → Add to queue.").color(th.dim));
                     return;
                 }
-                egui::ScrollArea::vertical().auto_shrink([false, false]).show_rows(ui, 46.0, q.len(), |ui, range| {
-                    ui.spacing_mut().item_spacing.y = 2.0;
+                egui::ScrollArea::vertical().auto_shrink([false, false]).show_rows(ui, 60.0, q.len(), |ui, range| {
+                    ui.spacing_mut().item_spacing.y = 4.0;
                     for i in range {
                         let t = &q[i];
                         let now = i == idx;
-                        let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 46.0), Sense::click());
-                        let p = ui.painter();
+                        let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 58.0), Sense::click());
+                        let k = anim_bool(ui, resp.id.with("h"), resp.hovered());
+                        let p = ui.painter().clone();
+                        let shape = rect.shrink2(Vec2::new(0.0, 1.0));
                         if now {
-                            p.rect_filled(rect, 8.0, th.accent.gamma_multiply(0.14));
-                        } else if resp.hovered() {
-                            p.rect_filled(rect, 8.0, th.card);
+                            p.rect_filled(shape, 16.0, th.accent.gamma_multiply(0.14));
+                        } else if k > 0.01 {
+                            p.rect_filled(shape, 16.0, th.card.gamma_multiply(k));
                         }
-                        let clip = Rect::from_min_max(rect.min, Pos2::new(rect.right() - 78.0, rect.bottom()));
+                        let img = Rect::from_min_size(shape.min + Vec2::new(8.0, 8.0), Vec2::splat(42.0));
+                        thumb(ui, &t.id, img, 12.0);
+                        let p = ui.painter().clone();
+                        let clip = Rect::from_min_max(Pos2::new(img.right() + 10.0, rect.top()), Pos2::new(rect.right() - 108.0, rect.bottom()));
                         let pc = p.with_clip_rect(clip);
                         pc.text(
-                            Pos2::new(rect.left() + 8.0, rect.center().y - 8.0),
+                            Pos2::new(img.right() + 10.0, rect.center().y - 9.0),
                             Align2::LEFT_CENTER,
                             &t.title,
                             FontId::proportional(13.5),
                             if now { th.accent } else { th.text },
                         );
-                        pc.text(Pos2::new(rect.left() + 8.0, rect.center().y + 10.0), Align2::LEFT_CENTER, &t.artist, FontId::proportional(12.0), th.dim);
+                        pc.text(Pos2::new(img.right() + 10.0, rect.center().y + 10.0), Align2::LEFT_CENTER, &t.artist, FontId::proportional(12.0), th.dim);
                         let mut hit = false;
-                        for (k, (label, dx)) in [("^", 66.0f32), ("v", 44.0), ("x", 22.0)].iter().enumerate() {
+                        for (k2, (glyph, dx)) in [(ic::UP, 74.0f32), (ic::DOWN, 44.0), (ic::CLOSE, 14.0)].iter().enumerate() {
                             let c = Pos2::new(rect.right() - dx, rect.center().y);
-                            let br = Rect::from_center_size(c, Vec2::splat(22.0));
-                            let r = ui.interact(br, ui.make_persistent_id(("qb", i, k)), Sense::click());
-                            let col = if r.hovered() { th.accent } else { th.dim };
-                            ui.painter().text(c, Align2::CENTER_CENTER, *label, FontId::proportional(15.0), col);
+                            let br = Rect::from_center_size(c, Vec2::splat(28.0));
+                            let r = ui.interact(br, ui.make_persistent_id(("qb", i, k2)), Sense::click());
+                            let hk = anim_bool(ui, r.id.with("h"), r.hovered());
+                            let pp = ui.painter().clone();
+                            if hk > 0.01 {
+                                pp.circle_filled(c, 14.0, th.text.gamma_multiply(0.08 * hk));
+                            }
+                            pp.text(c, Align2::CENTER_CENTER, *glyph, icon_font(18.0), lerp_col(th.dim, th.text, hk));
                             if r.clicked() {
                                 hit = true;
-                                match k {
+                                match k2 {
                                     0 if i > 0 => mv = Some((i, i - 1)),
                                     1 if i + 1 < q.len() => mv = Some((i, i + 1)),
                                     2 => remove = Some(i),
@@ -820,9 +897,13 @@ impl Rustym {
                         if resp.clicked() && !hit {
                             jump = Some(i);
                         }
+                        ripple(ui, &resp, shape, 16.0, th.accent);
                     }
                 });
             });
+        if close {
+            self.show_queue = false;
+        }
         if let Some(i) = jump {
             let _ = self.cmd.send(Cmd::Jump(i));
         }
@@ -850,20 +931,27 @@ impl Rustym {
         let mut go = false;
         let mut pick: Option<String> = None;
         ui.horizontal(|ui| {
-            let w = (ui.available_width() - 150.0).min(900.0);
+            let w = (ui.available_width() - 156.0).min(900.0);
+            // Material 3 search bar: pill, surface container, leading search icon.
             let resp = egui::Frame::none()
-                .fill(th.card2)
-                .rounding(26.0)
-                .inner_margin(Margin::symmetric(22.0, 12.0))
+                .fill(th.card)
+                .rounding(28.0)
+                .stroke(Stroke::new(1.0_f32, outline(th)))
+                .inner_margin(Margin::symmetric(18.0, 7.0))
                 .show(ui, |ui| {
-                    ui.add(
-                        egui::TextEdit::singleline(&mut self.query)
-                            .hint_text("Search songs, albums, artists — or paste a YouTube link…")
-                            .font(FontId::proportional(17.0))
-                            .frame(false)
-                            .desired_width(w)
-                            .min_size(Vec2::new(w, 34.0)),
-                    )
+                    ui.horizontal(|ui| {
+                        let (ir, _) = ui.allocate_exact_size(Vec2::new(26.0, 26.0), Sense::hover());
+                        ui.painter().text(ir.center(), Align2::CENTER_CENTER, ic::SEARCH, icon_font(22.0), th.dim);
+                        ui.add(
+                            egui::TextEdit::singleline(&mut self.query)
+                                .hint_text("Search songs, albums, artists — or paste a YouTube link…")
+                                .font(FontId::proportional(16.5))
+                                .frame(false)
+                                .desired_width(w - 40.0)
+                                .min_size(Vec2::new(w - 40.0, 38.0)),
+                        )
+                    })
+                    .inner
                 })
                 .inner;
             if self.focus_once {
@@ -878,7 +966,7 @@ impl Rustym {
             if resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
                 go = true;
             }
-            if ui.add_sized([120.0, 58.0], accent_button(th, "Search")).clicked() {
+            if ui.add_sized([136.0, 52.0], m3_filled(th, ic::SEARCH, "Search")).clicked() {
                 go = true;
             }
         });
@@ -900,23 +988,27 @@ impl Rustym {
             ctx.request_repaint_after(Duration::from_millis(250));
         }
         if self.show_sug && !self.suggestions.is_empty() {
-            ui.add_space(4.0);
-            egui::Frame::none().fill(th.card).rounding(12.0).inner_margin(Margin::symmetric(6.0, 6.0)).show(ui, |ui| {
-                ui.set_width(ui.available_width().min(560.0));
+            ui.add_space(6.0);
+            egui::Frame::none().fill(th.card).rounding(20.0).inner_margin(Margin::symmetric(8.0, 8.0)).show(ui, |ui| {
+                ui.set_width(ui.available_width().min(600.0));
                 for s in self.suggestions.iter() {
-                    ui.horizontal(|ui| {
-                        ui.add_space(6.0);
-                        ui.label(RichText::new("⌕").color(th.dim));
-                        if ui.add(egui::Button::new(RichText::new(s).size(14.5).color(th.text)).frame(false)).clicked() {
-                            pick = Some(s.clone());
-                        }
-                    });
+                    if ui
+                        .add_sized(
+                            [ui.available_width(), 40.0],
+                            egui::Button::new(icon_text(ic::SEARCH, s, 14.5, th.text))
+                                .fill(Color32::TRANSPARENT)
+                                .rounding(14.0),
+                        )
+                        .clicked()
+                    {
+                        pick = Some(s.clone());
+                    }
                 }
             });
         } else if self.show_sug && self.query.trim().is_empty() && !self.cfg.recent_queries.is_empty() {
             // No typing yet: offer recent searches instead of an empty box.
             ui.add_space(4.0);
-            ui.label(RichText::new("RECENT SEARCHES").size(9.5).strong().color(th.dim));
+            ui.label(RichText::new("RECENT SEARCHES").font(bold_id(9.5)).color(th.dim));
             ui.add_space(2.0);
             ui.horizontal_wrapped(|ui| {
                 for s in self.cfg.recent_queries.iter().take(8) {
@@ -932,8 +1024,9 @@ impl Rustym {
         }
         ui.add_space(8.0);
         ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 6.0;
             for (i, n) in ["All", "Songs", "Albums", "Artists", "Videos"].iter().enumerate() {
-                if ui.selectable_label(self.sfilter == i, *n).clicked() && self.sfilter != i {
+                if chip(ui, th, "", n, self.sfilter == i).clicked() && self.sfilter != i {
                     self.sfilter = i;
                     if !self.query.trim().is_empty() {
                         go = true;
@@ -950,18 +1043,17 @@ impl Rustym {
             if !self.loading && self.status.is_empty() {
                 self.empty(ui, "Search for a song to get started", "No ads. Just music.");
                 ui.add_space(24.0);
-                let mut chip: Option<&str> = None;
+                let mut genre: Option<&str> = None;
                 ui.vertical_centered(|ui| {
                     ui.horizontal_wrapped(|ui| {
                         for s in ["Arijit Singh", "Anirudh Ravichander", "A. R. Rahman", "Lo-fi beats", "Taylor Swift", "The Weeknd", "Ilaiyaraaja", "Coke Studio"] {
-                            let b = egui::Button::new(RichText::new(s).size(14.0)).rounding(18.0).min_size(Vec2::new(0.0, 34.0));
-                            if ui.add(b).clicked() {
-                                chip = Some(s);
+                            if chip(ui, th, ic::SEARCH, s, false).clicked() {
+                                genre = Some(s);
                             }
                         }
                     });
                 });
-                if let Some(s) = chip {
+                if let Some(s) = genre {
                     self.query = s.to_string();
                     self.run_search(ctx);
                 }
@@ -974,7 +1066,7 @@ impl Rustym {
         egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
             if !self.sres.songs.is_empty() {
                 let n = if self.sfilter == 0 { 6 } else { self.sres.songs.len() };
-                ui.label(RichText::new("Songs").size(18.0).strong().color(th.text));
+                ui.label(RichText::new("Songs").font(bold_id(18.0)).color(th.text));
                 ui.add_space(4.0);
                 for (i, t) in self.sres.songs.iter().take(n).enumerate() {
                     track_row(ui, th, t, i, "sr", cur.as_deref(), false, &self.liked_ids, &mut act);
@@ -1008,10 +1100,10 @@ impl Rustym {
         let mut radio = false;
         let mut open: Option<ytm::Card> = None;
         let mut act: Option<Act> = None;
-        if !self.back.is_empty() && ui.button("‹ Back").clicked() {
+        if !self.back.is_empty() && back_button(ui, th).clicked() {
             back = true;
         }
-        ui.add_space(6.0);
+        ui.add_space(8.0);
         match &self.detail {
             None => {
                 if self.loading {
@@ -1026,52 +1118,69 @@ impl Rustym {
             }
             Some(d) => {
                 let artist_page = self.detail_kind == ytm::Kind::Artist;
-                ui.horizontal(|ui| {
-                    let (r, _) = ui.allocate_exact_size(Vec2::splat(150.0), Sense::hover());
-                    if d.thumb.is_empty() {
-                        ui.painter().rect_filled(r, 14.0, th.card2);
-                    } else {
-                        let rad = if artist_page { 75.0 } else { 14.0 };
-                        egui::Image::new(ImageSource::Uri(d.thumb.clone().into())).fit_to_exact_size(r.size()).rounding(rad).paint_at(ui, r);
-                    }
-                    ui.add_space(14.0);
-                    ui.vertical(|ui| {
-                        ui.add_space(14.0);
-                        ui.label(RichText::new(&d.title).size(30.0).strong().color(th.text));
-                        let sub = if !d.artist.is_empty() { format!("{} · {}", d.artist, d.sub) } else { d.sub.clone() };
-                        ui.label(RichText::new(sub).size(14.0).color(th.dim));
-                        ui.add_space(12.0);
-                        ui.horizontal(|ui| {
-                            if !d.tracks.is_empty() {
-                                if ui.add_sized([110.0, 36.0], accent_button(th, "Play")).clicked() {
-                                    play = Some(false);
-                                }
-                                if ui.add_sized([110.0, 36.0], egui::Button::new("Shuffle")).clicked() {
-                                    play = Some(true);
-                                }
-                            }
-                            if artist_page {
-                                if self.cfg.signed_in && ui.add_sized([110.0, 36.0], egui::Button::new("Subscribe")).clicked() {
-                                    subscribe = true;
-                                }
-                                if let Some(t) = d.tracks.first() {
-                                    let _ = t;
-                                    if ui.add_sized([110.0, 36.0], egui::Button::new("Radio")).clicked() {
-                                        radio = true;
+                // Material You hero card: large rounded cover, kind label, big title, actions.
+                egui::Frame::none().fill(th.card).rounding(28.0).inner_margin(Margin::same(20.0)).show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.horizontal(|ui| {
+                        let side = 168.0_f32;
+                        let (r, rr) = ui.allocate_exact_size(Vec2::splat(side), Sense::hover());
+                        let k = anim_bool(ui, rr.id.with("h"), rr.hovered());
+                        if k > 0.01 {
+                            soft_shadow(ui.painter(), r.shrink(8.0), 24.0, (70.0 * k) as u8, 4.0, 16.0);
+                        }
+                        if d.thumb.is_empty() {
+                            ui.painter().rect_filled(r, if artist_page { side / 2.0 } else { 24.0 }, th.card2);
+                            ui.painter().text(r.center(), Align2::CENTER_CENTER, ic::ALBUM, icon_font(52.0), th.dim);
+                        } else {
+                            let rad = if artist_page { side / 2.0 } else { 24.0 };
+                            cover_image(ui, &d.thumb, r, rad);
+                        }
+                        ui.add_space(18.0);
+                        ui.vertical(|ui| {
+                            ui.add_space(8.0);
+                            let kind_label = match self.detail_kind {
+                                ytm::Kind::Song => "SONG",
+                                ytm::Kind::Album => "ALBUM",
+                                ytm::Kind::Artist => "ARTIST",
+                                ytm::Kind::Playlist => "PLAYLIST",
+                            };
+                            ui.label(RichText::new(kind_label).font(bold_id(11.0)).color(th.accent));
+                            ui.add_space(2.0);
+                            ui.add(egui::Label::new(RichText::new(&d.title).font(bold_id(34.0)).color(th.text)));
+                            let sub = if !d.artist.is_empty() { format!("{} · {}", d.artist, d.sub) } else { d.sub.clone() };
+                            ui.add(egui::Label::new(RichText::new(sub).size(15.0).color(th.dim)));
+                            ui.add_space(14.0);
+                            ui.horizontal_wrapped(|ui| {
+                                ui.spacing_mut().item_spacing.x = 8.0;
+                                if !d.tracks.is_empty() {
+                                    if ui.add_sized([118.0, 42.0], m3_filled(th, ic::PLAY, "Play")).clicked() {
+                                        play = Some(false);
+                                    }
+                                    if ui.add_sized([126.0, 42.0], m3_tonal(th, ic::SHUFFLE, "Shuffle")).clicked() {
+                                        play = Some(true);
                                     }
                                 }
-                            } else if self.cfg.signed_in && !d.playlist_id.is_empty() && ui.add_sized([150.0, 36.0], egui::Button::new("Save to library")).clicked() {
-                                save = true;
-                            }
+                                if artist_page {
+                                    if self.cfg.signed_in && ui.add(m3_outlined(th, ic::STAR, "Subscribe")).clicked() {
+                                        subscribe = true;
+                                    }
+                                    if d.tracks.first().is_some() && ui.add(m3_outlined(th, ic::RADIO, "Radio")).clicked() {
+                                        radio = true;
+                                    }
+                                } else if self.cfg.signed_in && !d.playlist_id.is_empty() && ui.add(m3_outlined(th, ic::LIBRARY_ADD, "Save to library")).clicked() {
+                                    save = true;
+                                }
+                            });
+                            ui.add_space(8.0);
                         });
                     });
                 });
-                ui.add_space(12.0);
+                ui.add_space(14.0);
                 let cur = self.snap.current.as_ref().map(|c| c.id.clone());
                 if artist_page {
                     egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
                         if !d.tracks.is_empty() {
-                            ui.label(RichText::new("Top songs").size(18.0).strong().color(th.text));
+                            ui.label(RichText::new("Top songs").font(bold_id(18.0)).color(th.text));
                             for (i, t) in d.tracks.iter().take(10).enumerate() {
                                 track_row(ui, th, t, i, "ar", cur.as_deref(), false, &self.liked_ids, &mut act);
                             }
@@ -1157,7 +1266,7 @@ impl Rustym {
         let th = self.theme;
         // Title row with Albums | Artists segmented tabs (one slim sidebar item).
         ui.horizontal(|ui| {
-            ui.label(RichText::new(&self.label).size(24.0).strong().color(th.text));
+            ui.label(RichText::new(&self.label).font(bold_id(24.0)).color(th.text));
             if self.loading {
                 ui.add_space(8.0);
                 spin(ui, th);
@@ -1215,16 +1324,17 @@ impl Rustym {
         let th = self.theme;
         self.header(ui);
         ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 6.0;
             if self.cfg.signed_in {
-                if self.pill(ui, "▶▶ YouTube Music", !self.hist_local).clicked() && self.hist_local {
+                if chip(ui, th, ic::PLAYLIST_PLAY, "YouTube Music", !self.hist_local).clicked() && self.hist_local {
                     self.hist_local = false;
                 }
-                if self.pill(ui, "▤ On this device", self.hist_local).clicked() && !self.hist_local {
+                if chip(ui, th, ic::LIBRARY, "On this device", self.hist_local).clicked() && !self.hist_local {
                     self.hist_local = true;
                 }
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if ui.add(egui::Button::new(RichText::new("◔  Listening stats").size(12.0).color(th.accent)).fill(th.card).rounding(12.0)).clicked() {
+                if ui.add(m3_tonal(th, ic::BAR_CHART, "Listening stats").min_size(Vec2::new(0.0, 36.0))).clicked() {
                     self.go(ctx, View::Stats);
                 }
             });
@@ -1269,7 +1379,7 @@ impl Rustym {
         egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
             for (gi, (label, tracks)) in groups.iter().enumerate() {
                 ui.add_space(10.0);
-                ui.label(RichText::new(label).size(18.0).strong().color(th.text));
+                ui.label(RichText::new(label).font(bold_id(18.0)).color(th.text));
                 for (i, t) in tracks.iter().enumerate() {
                     let mut a: Option<Act> = None;
                     track_row(ui, th, t, i, &format!("h{gi}"), cur.as_deref(), false, &self.liked_ids, &mut a);
@@ -1300,22 +1410,35 @@ impl Rustym {
         let mut picked: Option<(Vec<Track>, Act)> = None;
         egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
             ui.horizontal(|ui| {
-                for (big, small) in [(plays.to_string(), "plays"), (fmt_hms(secs), "listened"), (songs.to_string(), "different songs")] {
-                    egui::Frame::none().fill(th.card).rounding(14.0).inner_margin(Margin::symmetric(22.0, 14.0)).show(ui, |ui| {
+                ui.spacing_mut().item_spacing.x = 12.0;
+                for (glyph, big, small) in [
+                    (ic::PLAY, plays.to_string(), "plays"),
+                    (ic::TIMER, fmt_hms(secs), "listened"),
+                    (ic::NOTE, songs.to_string(), "different songs"),
+                ] {
+                    egui::Frame::none().fill(th.card).rounding(24.0).inner_margin(Margin::symmetric(24.0, 16.0)).show(ui, |ui| {
                         ui.vertical(|ui| {
-                            ui.label(RichText::new(big).size(28.0).strong().color(th.accent));
-                            ui.label(RichText::new(small).size(13.0).color(th.dim));
+                            ui.label(RichText::new(big).font(bold_id(30.0)).color(th.accent));
+                            ui.label(icon_text(glyph, &small, 12.5, th.dim));
                         });
                     });
                 }
             });
             section(ui, th, "Top artists", "");
             for (i, (name, p, s)) in artists.iter().enumerate() {
-                ui.horizontal(|ui| {
-                    ui.add_sized([28.0, 20.0], egui::Label::new(RichText::new(format!("{}", i + 1)).color(th.dim)));
-                    ui.label(RichText::new(name).size(15.0).color(th.text));
-                    ui.label(RichText::new(format!("{p} plays · {}", fmt_hms(*s))).size(12.0).color(th.dim));
+                egui::Frame::none().fill(th.card).rounding(16.0).inner_margin(Margin::symmetric(12.0, 8.0)).show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.horizontal(|ui| {
+                        let (r, _) = ui.allocate_exact_size(Vec2::splat(28.0), Sense::hover());
+                        ui.painter().circle_filled(r.center(), 14.0, th.accent.gamma_multiply(0.16));
+                        ui.painter().text(r.center(), Align2::CENTER_CENTER, format!("{}", i + 1), FontId::proportional(12.5), th.accent);
+                        ui.label(RichText::new(name).size(15.0).color(th.text));
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            ui.label(RichText::new(format!("{p} plays · {}", fmt_hms(*s))).size(12.0).color(th.dim));
+                        });
+                    });
                 });
+                ui.add_space(4.0);
             }
             section(ui, th, "Top songs", "");
             let list: Vec<Track> = top.iter().map(|s| s.track.clone()).collect();
@@ -1341,25 +1464,40 @@ impl Rustym {
         let mut remove: Option<usize> = None;
         ui.horizontal_wrapped(|ui| {
             for (i, d) in self.cfg.local_dirs.iter().enumerate() {
-                ui.label(RichText::new(d).color(th.dim2));
-                if ui.small_button("remove").clicked() {
-                    remove = Some(i);
-                }
-                ui.add_space(10.0);
+                egui::Frame::none().fill(th.card).rounding(16.0).inner_margin(Margin::symmetric(10.0, 4.0)).show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.label(icon_text(ic::FOLDER, d, 12.5, th.dim2));
+                        if glyph_btn(ui, th, ic::CLOSE, 26.0, false).clicked() {
+                            remove = Some(i);
+                        }
+                    });
+                });
             }
         });
+        ui.add_space(6.0);
         ui.horizontal(|ui| {
-            ui.add(egui::TextEdit::singleline(&mut self.local_input).hint_text("Add a music folder, e.g. ~/Music/Albums").desired_width(320.0));
-            if ui.button("Add folder").clicked() && !self.local_input.trim().is_empty() {
+            egui::Frame::none()
+                .fill(th.card)
+                .rounding(20.0)
+                .inner_margin(Margin::symmetric(14.0, 6.0))
+                .show(ui, |ui| {
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.local_input)
+                            .hint_text("Add a music folder, e.g. ~/Music/Albums")
+                            .frame(false)
+                            .desired_width(320.0),
+                    );
+                });
+            if ui.add(m3_tonal(th, ic::ADD, "Add folder").min_size(Vec2::new(0.0, 40.0))).clicked() && !self.local_input.trim().is_empty() {
                 self.cfg.local_dirs.push(self.local_input.trim().to_string());
                 self.local_input.clear();
                 self.cfg.save();
                 rescan = true;
             }
-            if ui.button("Rescan").clicked() {
+            if ui.add(m3_tonal(th, ic::REFRESH, "Rescan").min_size(Vec2::new(0.0, 40.0))).clicked() {
                 rescan = true;
             }
-            if !self.local_tracks.is_empty() && ui.add(accent_button(th, "Play all")).clicked() {
+            if !self.local_tracks.is_empty() && ui.add(m3_filled(th, ic::PLAY, "Play all")).clicked() {
                 let _ = self.cmd.send(Cmd::Play(self.local_tracks.clone(), 0));
             }
         });
@@ -1415,7 +1553,7 @@ impl Rustym {
         let inner_width = (available - 40.0).max(240.0);
         let card_content_height = if expanded_height { (available_height - 26.0).max(300.0) } else { 0.0 };
         let card_min_height = if expanded_height { card_content_height } else { 0.0 };
-        let column_height = if expanded_height { card_content_height - 40.0 } else { art_side }.max(art_side);
+        let column_height = if expanded_height { (card_content_height - 40.0).max(art_side) } else { art_side.max(332.0) };
         let playing = self.snap.playing && !self.snap.paused;
         let liked = self.liked_ids.contains(&t.id);
 
@@ -1432,14 +1570,9 @@ impl Rustym {
             .show(ui, |ui| {
         let card = egui::Frame::none()
             .fill(th.card)
-            .rounding(24.0)
-            .inner_margin(Margin::same(20.0))
+            .rounding(32.0)
+            .inner_margin(Margin::same(24.0))
             .show(ui, |ui| {
-                // Ambient accent glow inside the card corners (paint only, no layout).
-                let p = ui.painter();
-                let r = ui.max_rect();
-                p.circle_filled(r.left_top() + Vec2::new(30.0, 30.0), 190.0, th.accent.gamma_multiply(0.05));
-                p.circle_filled(r.right_bottom() - Vec2::new(30.0, 30.0), 150.0, th.accent.gamma_multiply(0.04));
                 if card_min_height > 0.0 {
                     ui.set_min_height(card_min_height - 40.0);
                 }
@@ -1450,55 +1583,63 @@ impl Rustym {
                     if expanded_height {
                         ui.set_min_height(col_h);
                     }
+                    // Explicit vertical spaces below, so no hidden item spacing
+                    // piles up between rows.
+                    let sx = ui.spacing().item_spacing.x;
+                    ui.spacing_mut().item_spacing = Vec2::new(sx, 0.0);
                     ui.add_space(6.0);
-                    ui.label(RichText::new("N O W   P L A Y I N G").size(10.0).strong().color(th.accent));
-                    ui.add_space(8.0);
+                    ui.horizontal(|ui| {
+                        eq_mark(ui, th, playing);
+                        ui.label(RichText::new("NOW PLAYING").font(bold_id(11.0)).color(th.accent));
+                    });
+                    ui.add_space(10.0);
                     // Title and artist wrap so long names are never cut off.
-                    ui.add(egui::Label::new(RichText::new(&t.title).font(serif_id(34.0)).color(th.text)));
-                    ui.add_space(6.0);
+                    ui.add(egui::Label::new(RichText::new(&t.title).font(serif_id(36.0)).color(th.text)));
+                    ui.add_space(8.0);
                     ui.add(egui::Label::new(RichText::new(&t.artist).font(serif_italic_id(19.0)).color(th.dim2)));
-                    ui.add_space(12.0);
+                    ui.add_space(14.0);
                     // Meta row: like state · album
-                    let mut meta = if liked { "♥  Liked".to_string() } else { String::new() };
-                    if !t.album.is_empty() {
-                        if !meta.is_empty() {
-                            meta.push_str("   ·   ");
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 12.0;
+                        if liked {
+                            ui.label(icon_text(ic::FAVORITE, "Liked", 13.0, th.accent));
                         }
-                        meta.push_str(&t.album);
-                    }
-                    if !meta.is_empty() {
-                        ui.label(RichText::new(meta).size(13.0).color(th.dim));
-                    }
+                        if !t.album.is_empty() {
+                            ui.label(RichText::new(&t.album).size(13.0).color(th.dim));
+                        }
+                    });
                     ui.add_space(16.0);
-                    // Hero actions: big accent play pill + ring buttons.
-                    // Wrapped, and never wider than the info column: the row is
-                    // ~430 px unwrapped (pill + 7 rings), so on narrow / compact
-                    // cards it used to overflow the card and drag the whole
-                    // Now Playing card outside the window.
-                    ui.horizontal_wrapped(|ui| {
-                        ui.spacing_mut().item_spacing.x = 8.0;
+                    // Primary actions: filled Play pill + circular Like.
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 10.0;
                         if ui.add(play_pause_pill(ui, th, playing)).clicked() {
                             let _ = s.cmd.send(Cmd::Toggle);
                         }
-                        if ring_btn(ui, th, "♥", liked).clicked() && t.local.is_empty() {
+                        let like_icon = if liked { ic::FAVORITE } else { ic::FAVORITE_BORDER };
+                        if ring_btn(ui, th, like_icon, liked).on_hover_text(if liked { "Unlike" } else { "Like" }).clicked() && t.local.is_empty() {
                             s.toggle_like(&t);
                         }
-                        if ring_btn(ui, th, "♫", lyrics_shown).clicked() {
+                    });
+                    ui.add_space(10.0);
+                    // Secondary actions: one even row of tonal icon buttons.
+                    ui.horizontal_wrapped(|ui| {
+                        ui.spacing_mut().item_spacing.x = 8.0;
+                        if ring_btn(ui, th, ic::LYRICS, lyrics_shown).on_hover_text("Lyrics").clicked() {
                             s.lyrics_enabled = !lyrics_shown;
                             s.cfg.auto_show_lyrics = s.lyrics_enabled;
                             s.cfg.save();
                         }
-                        if ring_btn(ui, th, "◉", s.vinyl_open).clicked() {
+                        if ring_btn(ui, th, ic::ALBUM, s.vinyl_open).on_hover_text("Vinyl").clicked() {
                             s.vinyl_open = !s.vinyl_open;
                         }
-                        if ring_btn(ui, th, "◔", s.cfg.show_visualiser).clicked() {
+                        if ring_btn(ui, th, ic::EQ, s.cfg.show_visualiser).on_hover_text("Visualiser").clicked() {
                             s.cfg.show_visualiser = !s.cfg.show_visualiser;
                             s.cfg.save();
                         }
-                        if ring_btn(ui, th, "＋", false).clicked() {
+                        if ring_btn(ui, th, ic::ADD, false).on_hover_text("Add to playlist").clicked() {
                             s.adding = Some(t.clone());
                         }
-                        if ring_btn(ui, th, "≡", s.show_queue).clicked() {
+                        if ring_btn(ui, th, ic::QUEUE, s.show_queue).on_hover_text("Queue").clicked() {
                             s.show_queue = !s.show_queue;
                         }
                     });
@@ -1535,7 +1676,7 @@ impl Rustym {
                     ui.horizontal_top(|ui| {
                         ui.allocate_ui_with_layout(Vec2::new(art_side, art_side), Layout::top_down(Align::Center), |ui| {
                             let (art, _) = ui.allocate_exact_size(Vec2::splat(art_side), Sense::hover());
-                            glow_art(ui, th, &t.id, art);
+                            glow_art(ui, th, &t.id, art, playing);
                         });
                         ui.add_space(18.0);
                         ui.allocate_ui_with_layout(Vec2::new(info_width, column_height), Layout::top_down(Align::Min), |ui| {
@@ -1551,18 +1692,18 @@ impl Rustym {
                                 // anchored to the top of the pane, so it always sits
                                 // in exactly the same spot, and the clamp keeps the
                                 // disc + its mini equaliser inside the pane region.
-                                let vsize = (art_side - 96.0).min(pane_width).clamp(120.0, 420.0);
+                                let vsize = (column_height - 92.0).min(pane_width).clamp(120.0, 420.0);
                                 let disp = self.disp.clone();
                                 vinyl(ui, th, vsize, playing, &disp);
                             } else {
-                                egui::Frame::none().fill(th.panel).rounding(16.0)
-                                    .inner_margin(Margin::same(14.0)).show(ui, |ui| {
+                                egui::Frame::none().fill(th.panel).rounding(24.0)
+                                    .inner_margin(Margin::same(16.0)).show(ui, |ui| {
                                         ui.set_width(pane_width - 28.0);
-                                        if expanded_height { ui.set_min_height(column_height - 28.0); }
+                                        ui.set_min_height((column_height - 32.0).max(120.0));
                                         ui.add_space(2.0);
                                         egui::ScrollArea::vertical()
                                             .id_salt("now-playing-lyrics-panel")
-                                            .max_height(column_height - 34.0)
+                                            .max_height((column_height - 38.0).max(120.0))
                                             .max_width(pane_width - 28.0)
                                             .auto_shrink([false, false])
                                             .show(ui, |ui| {
@@ -1579,7 +1720,7 @@ impl Rustym {
                     ui.horizontal_top(|ui| {
                         ui.allocate_ui_with_layout(Vec2::new(art_side, art_side), Layout::top_down(Align::Center), |ui| {
                             let (art, _) = ui.allocate_exact_size(Vec2::splat(art_side), Sense::hover());
-                            glow_art(ui, th, &t.id, art);
+                            glow_art(ui, th, &t.id, art, playing);
                         });
                         ui.add_space(18.0);
                         ui.allocate_ui_with_layout(Vec2::new(info_width, art_side), Layout::top_down(Align::Min), |ui| {
@@ -1593,8 +1734,8 @@ impl Rustym {
                         } else {
                             260.0
                         };
-                        egui::Frame::none().fill(th.panel).rounding(16.0)
-                            .inner_margin(Margin::same(14.0)).show(ui, |ui| {
+                        egui::Frame::none().fill(th.panel).rounding(24.0)
+                            .inner_margin(Margin::same(16.0)).show(ui, |ui| {
                                 ui.set_width(inner_width - 28.0);
                                 if expanded_height {
                                     ui.set_min_height(compact_lyrics_height - 28.0);
@@ -1634,18 +1775,18 @@ impl Rustym {
             let total_h = (page_h - card_h - 18.0).max(96.0) - 6.0;
             egui::Frame::none()
                 .fill(th.panel)
-                .rounding(18.0)
-                .inner_margin(Margin::symmetric(14.0, 12.0))
+                .rounding(24.0)
+                .inner_margin(Margin::symmetric(16.0, 12.0))
                 .show(ui, |ui| {
                     ui.set_min_height((total_h - 24.0).max(52.0));
                     ui.set_width(vw);
                     let content_top = ui.cursor().top();
                     ui.horizontal(|ui| {
-                        ui.label(RichText::new("AUDIO VISUALISER").size(10.0).strong().color(th.dim));
+                        ui.label(icon_text(ic::EQ, "Audio visualiser", 11.0, th.dim));
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             for (i, name) in ["Radial", "Mirror", "Bars"].iter().enumerate() {
                                 let active = self.cfg.viz == 2 - i;
-                                if ui.add(egui::Button::new(RichText::new(*name).size(10.5).color(if active { th.text } else { th.dim })).fill(if active { th.card2 } else { th.card }).rounding(8.0)).clicked() {
+                                if chip(ui, th, "", name, active).clicked() {
                                     self.cfg.viz = 2 - i;
                                     self.cfg.save();
                                 }
@@ -1668,7 +1809,7 @@ impl Rustym {
     fn draw_lyrics(&mut self, ui: &mut egui::Ui) {
         let th = self.theme;
         ui.horizontal(|ui| {
-            ui.label(RichText::new("Lyrics").size(19.0).strong().color(th.text));
+            ui.label(icon_text(ic::LYRICS, "Lyrics", 19.0, th.text));
             if let Some(l) = &self.lyrics {
                 ui.label(RichText::new(format!("via {}", l.source)).size(11.0).color(th.dim));
             }
@@ -1677,11 +1818,11 @@ impl Rustym {
                     if self.cfg.lyrics_offset != 0 {
                         ui.label(RichText::new(format!("{:+} ms", self.cfg.lyrics_offset)).size(11.0).color(th.accent));
                     }
-                    if ui.add(egui::Button::new(RichText::new("+0.5 s").size(10.5).color(th.dim2)).fill(th.card).rounding(8.0)).clicked() {
+                    if chip(ui, th, ic::ADD, "0.5 s", false).clicked() {
                         self.cfg.lyrics_offset += 500;
                         self.cfg.save();
                     }
-                    if ui.add(egui::Button::new(RichText::new("−0.5 s").size(10.5).color(th.dim2)).fill(th.card).rounding(8.0)).clicked() {
+                    if chip(ui, th, ic::CLOSE, "0.5 s", false).clicked() {
                         self.cfg.lyrics_offset -= 500;
                         self.cfg.save();
                     }
@@ -1707,8 +1848,12 @@ impl Rustym {
                 for (i, line) in l.synced.iter().enumerate() {
                         let active = Some(i) == cur;
                         let txt = if line.text.trim().is_empty() { "…".to_string() } else { line.text.clone() };
-                        let rt = RichText::new(txt).size(if active { 24.0 } else { 18.0 }).color(if active { th.text } else { th.dim });
-                        let r = ui.add(egui::Label::new(if active { rt.strong() } else { rt }).sense(Sense::click()));
+                        let rt = if active {
+                            RichText::new(txt).font(bold_id(24.0)).color(th.accent)
+                        } else {
+                            RichText::new(txt).font(FontId::proportional(18.0)).color(th.dim)
+                        };
+                        let r = ui.add(egui::Label::new(rt).sense(Sense::click()));
                         if active && cur != self.lyric_cur {
                             r.scroll_to_me(Some(Align::Center));
                         }

@@ -64,14 +64,190 @@ const THEMES: [Theme; 7] = [
             accent: rgb(242, 201, 162), text: rgb(247, 240, 231), dim: rgb(158, 143, 130), dim2: rgb(199, 183, 167), light: false },
 ];
 
-/// Serif display text (page titles, Now Playing hero). Falls back silently to
-/// the default font when no system serif is installed.
+/// Material You typography: Noto Sans Regular for body text, Medium for labels
+/// and controls, Bold for headings and titles. The helper names stay short.
+const M3_SANS: &str = "m3-sans";
+const M3_MEDIUM: &str = "m3-medium";
+const M3_BOLD: &str = "m3-bold";
+
+/// Bold display font for headings and titles.
 fn serif_id(size: f32) -> FontId {
-    FontId::new(size, FontFamily::Name("rustym-serif".into()))
+    bold_id(size)
 }
 
+/// Regular body font (sub-titles, artist names, lyrics).
 fn serif_italic_id(size: f32) -> FontId {
-    FontId::new(size, FontFamily::Name("rustym-serif-italic".into()))
+    FontId::proportional(size)
+}
+
+/// Medium weight for labels, buttons, chips and track names.
+pub(crate) fn medium_id(size: f32) -> FontId {
+    FontId::new(size, FontFamily::Name(M3_MEDIUM.into()))
+}
+
+/// Bold weight for titles and strong text.
+pub(crate) fn bold_id(size: f32) -> FontId {
+    FontId::new(size, FontFamily::Name(M3_BOLD.into()))
+}
+
+// ---------------- Material You (Material 3) toolkit ----------------
+
+/// Icon code points from Material Icons Round (bundled in assets/fonts).
+pub(crate) mod ic {
+    pub const HOME: &str = "\u{e88a}";
+    pub const SEARCH: &str = "\u{e8b6}";
+    pub const FAVORITE: &str = "\u{e87d}";
+    pub const FAVORITE_BORDER: &str = "\u{e87e}";
+    pub const PLAY: &str = "\u{e037}";
+    pub const PAUSE: &str = "\u{e034}";
+    pub const NEXT: &str = "\u{e044}";
+    pub const PREV: &str = "\u{e045}";
+    pub const SHUFFLE: &str = "\u{e043}";
+    pub const REPEAT: &str = "\u{e040}";
+    pub const REPEAT_ONE: &str = "\u{e041}";
+    pub const LIBRARY: &str = "\u{e030}";
+    pub const HISTORY: &str = "\u{e889}";
+    pub const FOLDER: &str = "\u{e2c7}";
+    pub const SETTINGS: &str = "\u{e8b8}";
+    pub const QUEUE: &str = "\u{e03d}";
+    pub const LYRICS: &str = "\u{ec0b}";
+    pub const EQ: &str = "\u{e1b8}";
+    pub const TUNE: &str = "\u{e429}";
+    pub const VOLUME: &str = "\u{e050}";
+    pub const ADD: &str = "\u{e145}";
+    pub const CLOSE: &str = "\u{e5cd}";
+    pub const BACK: &str = "\u{e5c4}";
+    pub const NOTE: &str = "\u{e405}";
+    pub const ALBUM: &str = "\u{e019}";
+    pub const RADIO: &str = "\u{e03e}";
+    pub const STOP: &str = "\u{e047}";
+    pub const REFRESH: &str = "\u{e5d5}";
+    pub const LOGIN: &str = "\u{ea77}";
+    pub const LOGOUT: &str = "\u{e9ba}";
+    pub const UP: &str = "\u{e316}";
+    pub const DOWN: &str = "\u{e313}";
+    pub const DELETE: &str = "\u{e872}";
+    pub const PLAYLIST_ADD: &str = "\u{e03b}";
+    pub const PLAYLIST_PLAY: &str = "\u{e05f}";
+    pub const TIMER: &str = "\u{e425}";
+    pub const BEDTIME: &str = "\u{ef44}";
+    pub const BUG: &str = "\u{e868}";
+    pub const INFO: &str = "\u{e88e}";
+    pub const WARNING: &str = "\u{e002}";
+    pub const ERROR: &str = "\u{e000}";
+    pub const CHECK_CIRCLE: &str = "\u{e86c}";
+    pub const UPDATE: &str = "\u{e8d7}";
+    pub const SAVE: &str = "\u{e161}";
+    pub const CLEAN: &str = "\u{f0ff}";
+    pub const SPEED: &str = "\u{e9e4}";
+    pub const STAR: &str = "\u{e838}";
+    pub const HEADPHONES: &str = "\u{f01f}";
+    pub const BAR_CHART: &str = "\u{e26b}";
+    pub const LIBRARY_ADD: &str = "\u{e02e}";
+}
+
+const M3_ICONS: &str = "m3-icons";
+
+/// Font id for the Material icon family.
+pub(crate) fn icon_font(size: f32) -> FontId {
+    FontId::new(size, FontFamily::Name(M3_ICONS.into()))
+}
+
+/// Text colour that sits on an accent fill (M3 `on-primary`).
+pub(crate) fn on_accent(th: Theme) -> Color32 {
+    if th.light {
+        Color32::WHITE
+    } else {
+        rgb(20, 15, 11)
+    }
+}
+
+/// M3 outline role, toned from the text colour.
+pub(crate) fn outline(th: Theme) -> Color32 {
+    lerp_col(th.bg, th.text, 0.24)
+}
+
+/// Emphasised deceleration curve used by Material You motion.
+pub(crate) fn ease_out(t: f32) -> f32 {
+    1.0 - (1.0 - t).powi(3)
+}
+
+/// Smoothly animated boolean (0..1) with M3 timing.
+pub(crate) fn anim_bool(ui: &egui::Ui, id: impl std::hash::Hash, on: bool) -> f32 {
+    ui.ctx()
+        .animate_bool_with_time_and_easing(ui.id().with(id), on, 0.20, ease_out)
+}
+
+/// A widget text that starts with a Material icon and then a label.
+pub(crate) fn icon_text(glyph: &str, label: &str, size: f32, color: Color32) -> egui::WidgetText {
+    let mut job = egui::text::LayoutJob::default();
+    if !glyph.is_empty() {
+        job.append(
+            glyph,
+            0.0,
+            egui::TextFormat {
+                font_id: icon_font(size * 1.20),
+                color,
+                ..Default::default()
+            },
+        );
+    }
+    if !label.is_empty() {
+        if !glyph.is_empty() {
+            job.append(" ", 0.0, egui::TextFormat { font_id: FontId::proportional(size), color, ..Default::default() });
+        }
+        job.append(label, 0.0, egui::TextFormat { font_id: FontId::proportional(size), color, ..Default::default() });
+    }
+    job.into()
+}
+
+/// Soft layered drop shadow (M3 elevation). Cheap: a few translucent rounded rects.
+pub(crate) fn soft_shadow(p: &egui::Painter, rect: Rect, rounding: f32, alpha: u8, dy: f32, blur: f32) {
+    if alpha == 0 {
+        return;
+    }
+    let steps = 5;
+    for i in 0..steps {
+        let t = i as f32 / (steps - 1) as f32;
+        let grow = t * blur * 0.45;
+        let a = (alpha as f32 * (1.0 - t * 0.72) / steps as f32) as u8;
+        p.rect_filled(
+            rect.translate(Vec2::new(0.0, dy * (0.35 + 0.65 * (1.0 - t)))).expand(grow),
+            rounding + grow,
+            Color32::from_black_alpha(a),
+        );
+    }
+}
+
+/// Material ripple: an expanding, fading circle clipped inside `rect` after a press or click.
+pub(crate) fn ripple(ui: &mut egui::Ui, resp: &egui::Response, rect: Rect, rounding: f32, color: Color32) {
+    let id = resp.id.with("m3-ripple");
+    let now = ui.input(|i| i.time);
+    if resp.is_pointer_button_down_on() {
+        if let Some(pos) = ui.ctx().pointer_interact_pos() {
+            ui.data_mut(|d| d.insert_temp(id, (now, pos, rect.width().max(rect.height()) * 1.1)));
+        }
+    }
+    let Some((t0, pos, maxr)) = ui.data(|d| d.get_temp::<(f64, Pos2, f32)>(id)) else { return };
+    let age = (now - t0) as f32;
+    let dur = 0.45;
+    if age < 0.0 || age >= dur {
+        return;
+    }
+    let k = age / dur;
+    let r = maxr * ease_out(k);
+    let a = (1.0 - k) * 0.20 * (color.a() as f32 / 255.0);
+    let rr = rounding.min(rect.width() / 2.0).min(rect.height() / 2.0);
+    let clip = rect.intersect(ui.clip_rect()).shrink(rr * 0.15);
+    if clip.width() <= 0.0 || clip.height() <= 0.0 {
+        return;
+    }
+    ui.painter().with_clip_rect(clip).circle_filled(
+        pos,
+        r,
+        Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), (a * 255.0) as u8),
+    );
+    ui.ctx().request_repaint();
 }
 
 fn apply_theme(ctx: &egui::Context, th: &Theme) {
@@ -79,8 +255,11 @@ fn apply_theme(ctx: &egui::Context, th: &Theme) {
     v.panel_fill = th.bg;
     v.window_fill = th.panel;
     v.extreme_bg_color = th.card;
-    v.selection.bg_fill = th.accent;
-    v.widgets.noninteractive.fg_stroke.color = th.text;
+    v.faint_bg_color = th.card;
+    v.code_bg_color = th.card;
+    v.selection.bg_fill = th.accent.gamma_multiply(0.35);
+    v.hyperlink_color = th.accent;
+    v.widgets.noninteractive.fg_stroke.color = th.dim2;
     v.widgets.inactive.fg_stroke.color = th.text;
     v.widgets.hovered.fg_stroke.color = th.text;
     v.widgets.active.fg_stroke.color = th.text;
@@ -88,22 +267,37 @@ fn apply_theme(ctx: &egui::Context, th: &Theme) {
     v.widgets.inactive.bg_fill = th.card;
     v.widgets.hovered.weak_bg_fill = th.card2;
     v.widgets.hovered.bg_fill = th.card2;
-    v.widgets.inactive.rounding = 8.0.into();
-    v.widgets.hovered.rounding = 8.0.into();
-    v.widgets.active.rounding = 8.0.into();
-    v.window_rounding = 16.0.into();
-    v.menu_rounding = 12.0.into();
+    v.widgets.active.weak_bg_fill = th.card2;
+    v.widgets.active.bg_fill = th.card2;
+    // Material You shapes: pill buttons, rounded fields and dialogs.
+    v.widgets.noninteractive.rounding = 12.0.into();
+    v.widgets.inactive.rounding = 20.0.into();
+    v.widgets.hovered.rounding = 20.0.into();
+    v.widgets.active.rounding = 20.0.into();
+    v.widgets.open.rounding = 12.0.into();
+    v.window_rounding = 28.0.into();
+    v.menu_rounding = 16.0.into();
     v.widgets.noninteractive.bg_stroke = Stroke::NONE;
     v.widgets.inactive.bg_stroke = Stroke::NONE;
     v.widgets.hovered.bg_stroke = Stroke::NONE;
+    v.widgets.active.bg_stroke = Stroke::NONE;
     v.widgets.hovered.expansion = 0.0;
     v.widgets.active.expansion = 0.0;
     v.window_stroke = Stroke::new(1.0_f32, th.card2);
+    v.window_shadow.offset = Vec2::new(0.0, 12.0);
+    v.window_shadow.blur = 36.0;
+    v.window_shadow.color = Color32::from_black_alpha(130);
     ctx.set_visuals(v);
     ctx.style_mut(|s| {
         s.spacing.item_spacing = Vec2::new(10.0, 8.0);
-        s.spacing.button_padding = Vec2::new(14.0, 7.0);
+        s.spacing.button_padding = Vec2::new(18.0, 9.0);
+        s.spacing.interact_size.y = 36.0;
         s.spacing.scroll = egui::style::ScrollStyle::floating();
+        s.spacing.scroll.bar_width = 6.0;
+        s.spacing.scroll.floating_allocated_width = 8.0;
+        // Buttons and menus use the regular body font.
+        s.text_styles.insert(egui::TextStyle::Button, FontId::proportional(14.0));
+        s.text_styles.insert(egui::TextStyle::Heading, bold_id(20.0));
     });
 }
 
@@ -188,7 +382,21 @@ enum Icon {
     Prev,
     Shuffle,
     Repeat,
+    RepeatOne,
     Heart,
+}
+
+fn icon_char(icon: Icon, active: bool) -> &'static str {
+    match icon {
+        Icon::Play => ic::PLAY,
+        Icon::Pause => ic::PAUSE,
+        Icon::Next => ic::NEXT,
+        Icon::Prev => ic::PREV,
+        Icon::Shuffle => ic::SHUFFLE,
+        Icon::Repeat => ic::REPEAT,
+        Icon::RepeatOne => ic::REPEAT_ONE,
+        Icon::Heart => if active { ic::FAVORITE } else { ic::FAVORITE_BORDER },
+    }
 }
 
 
@@ -258,67 +466,33 @@ enum Glyph {
     Home,
     Search,
     Heart,
-    Wave,
-    List,
+    History,
+    Playlist,
+    Album,
+    Folder,
     Gear,
 }
 
-fn draw_glyph(p: &egui::Painter, g: Glyph, c: Pos2, col: Color32) {
-    let st = Stroke::new(1.8_f32, col);
-    let line = |pts: &[Pos2]| {
-        for w in pts.windows(2) {
-            p.line_segment([w[0], w[1]], st);
-        }
-    };
-    let o = |x: f32, y: f32| Pos2::new(c.x + x, c.y + y);
+fn glyph_char(g: Glyph) -> &'static str {
     match g {
-        Glyph::Home => {
-            line(&[o(-9.0, -1.0), o(0.0, -9.0), o(9.0, -1.0)]);
-            line(&[o(-6.0, -3.0), o(-6.0, 8.0), o(6.0, 8.0), o(6.0, -3.0)]);
-        }
-        Glyph::Search => {
-            p.circle_stroke(o(-2.0, -2.0), 6.0, st);
-            line(&[o(2.5, 2.5), o(8.0, 8.0)]);
-        }
-        Glyph::Heart => {
-            let pts: Vec<Pos2> = (0..=28)
-                .map(|k| {
-                    let t = k as f32 / 28.0 * std::f32::consts::TAU;
-                    let x = 16.0 * t.sin().powi(3);
-                    let y = -(13.0 * t.cos() - 5.0 * (2.0 * t).cos() - 2.0 * (3.0 * t).cos() - (4.0 * t).cos());
-                    o(x * 0.55, y * 0.55 + 1.0)
-                })
-                .collect();
-            line(&pts);
-        }
-        Glyph::Wave => {
-            for (dx, h) in [(-6.0f32, 5.0f32), (0.0, 10.0), (6.0, 7.0)] {
-                p.rect_filled(Rect::from_center_size(o(dx, 0.0), Vec2::new(3.0, h * 1.6)), 1.5, col);
-            }
-        }
-        Glyph::List => {
-            line(&[o(-8.0, -6.0), o(8.0, -6.0)]);
-            line(&[o(-8.0, 0.0), o(8.0, 0.0)]);
-            line(&[o(-8.0, 6.0), o(2.0, 6.0)]);
-        }
-        Glyph::Gear => {
-            p.circle_stroke(c, 5.0, st);
-            for k in 0..8 {
-                let a = k as f32 / 8.0 * std::f32::consts::TAU;
-                let (s, co) = a.sin_cos();
-                p.line_segment([o(co * 7.5, s * 7.5), o(co * 10.0, s * 10.0)], Stroke::new(2.2_f32, col));
-            }
-        }
+        Glyph::Home => ic::HOME,
+        Glyph::Search => ic::SEARCH,
+        Glyph::Heart => ic::FAVORITE,
+        Glyph::History => ic::HISTORY,
+        Glyph::Playlist => ic::PLAYLIST_PLAY,
+        Glyph::Album => ic::ALBUM,
+        Glyph::Folder => ic::FOLDER,
+        Glyph::Gear => ic::SETTINGS,
     }
 }
 
 fn section(ui: &mut egui::Ui, th: Theme, title: &str, sub: &str) {
-    ui.add_space(26.0);
-    ui.label(RichText::new(title).font(serif_id(23.0)).color(th.text));
+    ui.add_space(28.0);
+    ui.label(RichText::new(title).font(serif_id(22.0)).color(th.text));
     if !sub.is_empty() {
-        ui.label(RichText::new(sub).size(12.5).color(th.dim));
+        ui.label(RichText::new(sub).size(13.0).color(th.dim));
     }
-    ui.add_space(10.0);
+    ui.add_space(12.0);
 }
 
 /// Lays `n` cards out in a responsive grid; `f(ui, index, card_width)` draws one card.
@@ -340,23 +514,15 @@ fn grid(ui: &mut egui::Ui, n: usize, min_w: f32, mut f: impl FnMut(&mut egui::Ui
     }
 }
 
+/// Small Material floating action button that scales and fades in on hover.
 fn play_bubble(p: &egui::Painter, th: Theme, c: Pos2, k: f32) {
     if k < 0.02 {
         return;
     }
-    let r = 19.0 * (0.6 + 0.4 * k);
-    p.circle_filled(c + Vec2::new(0.0, 2.0), r + 2.0, Color32::from_black_alpha((70.0 * k) as u8));
+    let r = 22.0 * (0.70 + 0.30 * k);
+    soft_shadow(p, Rect::from_center_size(c, Vec2::splat(r * 2.0)), r, (90.0 * k) as u8, 3.0, 10.0);
     p.circle_filled(c, r, th.accent.gamma_multiply(k));
-    let s = 6.5 * k;
-    p.add(Shape::convex_polygon(
-        vec![
-            Pos2::new(c.x - s * 0.7, c.y - s),
-            Pos2::new(c.x - s * 0.7, c.y + s),
-            Pos2::new(c.x + s * 1.1, c.y),
-        ],
-        Color32::from_white_alpha((255.0 * k) as u8),
-        Stroke::NONE,
-    ));
+    p.text(c, Align2::CENTER_CENTER, ic::PLAY, icon_font(22.0 * (0.7 + 0.3 * k)), on_accent(th).gamma_multiply(k));
 }
 
 /// Draws `text` on one line at `pos` (left-centre) and ends it with "…" when it is wider than
@@ -402,21 +568,33 @@ pub(crate) fn cover_image(ui: &egui::Ui, uri: &str, rect: Rect, radius: f32) {
 }
 
 fn track_card(ui: &mut egui::Ui, th: Theme, t: &Track, w: f32) -> egui::Response {
-    // Square artwork (like the shelves above). The old 16:9 box stretched the square crop of the
-    // thumbnail sideways, which is why album art looked squashed.
-    let side = (w - 20.0).floor();
-    let h = side + 20.0 + 50.0;
+    // Material You card: 20 px corners, tonal surface that lifts on hover, rounded artwork
+    // and a floating play button that scales in.
+    let pad = 12.0;
+    let side = (w - pad * 2.0).floor();
+    let h = side + pad + 60.0;
     let (rect, resp) = ui.allocate_exact_size(Vec2::new(w, h), Sense::click());
-    let k = ui.ctx().animate_bool(resp.id, resp.hovered());
-    let p = ui.painter();
-    p.rect_filled(rect, 14.0, lerp_col(th.card, th.card2, k));
-    let img = Rect::from_min_size(rect.min + Vec2::splat(10.0), Vec2::splat(side));
-    thumb(ui, &t.id, img, 10.0);
-    let p = ui.painter();
-    play_bubble(p, th, img.right_bottom() + Vec2::new(-28.0, -28.0 + 6.0 * (1.0 - k)), k);
+    let k = anim_bool(ui, resp.id.with("h"), resp.hovered());
+    let press = anim_bool(ui, resp.id.with("p"), resp.is_pointer_button_down_on());
+    let p = ui.painter().clone();
+    if k > 0.01 {
+        soft_shadow(&p, rect.shrink(4.0), 20.0, (80.0 * k) as u8, 4.0 + 4.0 * k, 18.0);
+    }
+    p.rect_filled(rect, 20.0, lerp_col(th.card, th.card2, k));
+    let img = Rect::from_min_size(rect.min + Vec2::splat(pad), Vec2::splat(side));
+    thumb(ui, &t.id, img, 16.0);
+    let p = ui.painter().clone();
+    if k > 0.01 {
+        p.rect_filled(img, 16.0, Color32::from_black_alpha((50.0 * k) as u8));
+    }
+    play_bubble(&p, th, img.right_bottom() + Vec2::new(-28.0, -28.0 + 8.0 * (1.0 - k)), k);
     let tw = w - 24.0;
-    ellipsis_text(p, Pos2::new(rect.left() + 12.0, img.bottom() + 17.0), &t.title, FontId::proportional(14.5), th.text, tw);
-    ellipsis_text(p, Pos2::new(rect.left() + 12.0, img.bottom() + 37.0), &t.artist, FontId::proportional(12.5), th.dim, tw);
+    ellipsis_text(&p, Pos2::new(rect.left() + 12.0, img.bottom() + 20.0), &t.title, medium_id(14.5), th.text, tw);
+    ellipsis_text(&p, Pos2::new(rect.left() + 12.0, img.bottom() + 40.0), &t.artist, FontId::proportional(12.5), th.dim, tw);
+    if press > 0.01 {
+        p.rect_filled(rect, 20.0, Color32::from_black_alpha((18.0 * press) as u8));
+    }
+    ripple(ui, &resp, rect, 20.0, th.text);
     if resp.hovered() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
     }
@@ -424,23 +602,31 @@ fn track_card(ui: &mut egui::Ui, th: Theme, t: &Track, w: f32) -> egui::Response
 }
 
 fn mix_card(ui: &mut egui::Ui, th: Theme, title: &str, sub: &str, c1: Color32, c2: Color32, w: f32) -> egui::Response {
-    let h = (w * 0.64).floor();
-    let (rect, resp) = ui.allocate_exact_size(Vec2::new(w, h + 8.0), Sense::click());
-    let k = ui.ctx().animate_bool(resp.id, resp.hovered());
-    let r = Rect::from_min_size(rect.min + Vec2::new(0.0, 8.0 - 6.0 * k), Vec2::new(w, h));
-    let p = ui.painter();
-    if k > 0.01 {
-        p.rect_filled(r.translate(Vec2::new(0.0, 6.0)).expand(-4.0), 16.0, Color32::from_black_alpha((60.0 * k) as u8));
+    let h = (w * 0.66).floor();
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(w + 4.0, h + 12.0), Sense::click());
+    let k = anim_bool(ui, resp.id.with("h"), resp.hovered());
+    let press = anim_bool(ui, resp.id.with("p"), resp.is_pointer_button_down_on());
+    let lift = k * (1.0 - 0.5 * press);
+    let r = Rect::from_min_size(rect.min + Vec2::new(2.0, 8.0 - 6.0 * lift), Vec2::new(w, h));
+    let p = ui.painter().clone();
+    if lift > 0.01 {
+        soft_shadow(&p, r.shrink(4.0), 24.0, (90.0 * lift) as u8, 4.0 + 5.0 * lift, 20.0);
     }
-    rounded_gradient(p, r, 16.0, c1, c2);
+    rounded_gradient(&p, r, 24.0, c1, c2);
+    let t = ui.input(|i| i.time) as f32;
+    let drift = (t * 0.6 + title.len() as f32).sin() * 6.0;
     let dec = Color32::from_white_alpha(22);
-    p.circle_filled(Pos2::new(r.right() - w * 0.2, r.top() + h * 0.36), h * 0.26, dec);
-    p.circle_stroke(Pos2::new(r.right() - w * 0.2, r.top() + h * 0.36), h * 0.34, Stroke::new(1.5_f32, Color32::from_white_alpha(30)));
-    p.circle_filled(Pos2::new(r.left() + w * 0.12, r.bottom() - h * 0.1), h * 0.12, dec);
-    let clip = p.with_clip_rect(Rect::from_min_max(r.left_top(), Pos2::new(r.right() - 58.0, r.bottom())).shrink(2.0));
-    clip.text(Pos2::new(r.left() + 16.0, r.bottom() - 36.0), Align2::LEFT_CENTER, title, FontId::proportional(19.0), Color32::WHITE);
-    clip.text(Pos2::new(r.left() + 16.0, r.bottom() - 15.0), Align2::LEFT_CENTER, sub, FontId::proportional(12.0), Color32::from_white_alpha(205));
-    play_bubble(p, th, Pos2::new(r.right() - 32.0, r.bottom() - 32.0 + 6.0 * (1.0 - k)), k);
+    p.circle_filled(Pos2::new(r.right() - w * 0.2 + drift, r.top() + h * 0.36), h * 0.26, dec);
+    p.circle_stroke(Pos2::new(r.right() - w * 0.2 + drift, r.top() + h * 0.36), h * 0.34, Stroke::new(1.5_f32, Color32::from_white_alpha(30)));
+    p.circle_filled(Pos2::new(r.left() + w * 0.12 - drift * 0.6, r.bottom() - h * 0.1), h * 0.12, dec);
+    let clip = p.with_clip_rect(Rect::from_min_max(r.left_top(), Pos2::new(r.right() - 62.0, r.bottom())).shrink(2.0));
+    clip.text(Pos2::new(r.left() + 18.0, r.bottom() - 38.0), Align2::LEFT_CENTER, title, FontId::proportional(19.0), Color32::WHITE);
+    clip.text(Pos2::new(r.left() + 18.0, r.bottom() - 16.0), Align2::LEFT_CENTER, sub, FontId::proportional(12.0), Color32::from_white_alpha(205));
+    play_bubble(&p, th, Pos2::new(r.right() - 34.0, r.bottom() - 34.0 + 8.0 * (1.0 - k)), k);
+    if press > 0.01 {
+        p.rect_filled(r, 24.0, Color32::from_black_alpha((20.0 * press) as u8));
+    }
+    ripple(ui, &resp, r, 24.0, Color32::WHITE);
     if resp.hovered() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
     }
@@ -463,7 +649,7 @@ fn account_avatar(ui: &mut egui::Ui, th: Theme, photo: &str, name: &str, size: f
         let p = ui.painter();
         p.circle_filled(rect.center(), size / 2.0, th.accent);
         let letter = name.chars().next().map(|c| c.to_uppercase().to_string()).unwrap_or_else(|| "?".into());
-        p.text(rect.center(), Align2::CENTER_CENTER, letter, FontId::proportional(size * 0.46), Color32::WHITE);
+        p.text(rect.center(), Align2::CENTER_CENTER, letter, FontId::proportional(size * 0.46), on_accent(th));
     } else {
         ui.painter().circle_filled(rect.center(), size / 2.0, th.card2);
         cover_image(ui, photo, rect, size / 2.0);
@@ -486,37 +672,27 @@ fn greeting() -> String {
     g.to_string()
 }
 
-/// Spinner that repaints at ~30fps instead of every frame.
+/// Material circular progress indicator: a spinning, breathing arc.
 fn spin(ui: &mut egui::Ui, th: Theme) {
-    let (r, _) = ui.allocate_exact_size(Vec2::splat(18.0), Sense::hover());
+    let (r, _) = ui.allocate_exact_size(Vec2::splat(20.0), Sense::hover());
     let t = ui.input(|i| i.time) as f32;
     let c = r.center();
-    for k in 0..10 {
-        let a = k as f32 / 10.0 * std::f32::consts::TAU;
-        let age = ((t * 1.6 - k as f32 / 10.0).rem_euclid(1.0)).powf(0.6);
-        let (sn, cs) = a.sin_cos();
-        ui.painter().line_segment(
-            [Pos2::new(c.x + cs * 4.5, c.y + sn * 4.5), Pos2::new(c.x + cs * 8.0, c.y + sn * 8.0)],
-            Stroke::new(1.8_f32, th.accent.gamma_multiply(0.15 + 0.85 * (1.0 - age))),
-        );
-    }
-    ui.ctx().request_repaint_after(Duration::from_millis(33));
+    let rad = 7.5_f32;
+    let rot = t * 3.2;
+    let sweep = 1.9 + 0.9 * (t * 3.2).sin();
+    let pts: Vec<Pos2> = (0..=24)
+        .map(|k| {
+            let a = rot + k as f32 / 24.0 * sweep;
+            Pos2::new(c.x + rad * a.cos(), c.y + rad * a.sin())
+        })
+        .collect();
+    ui.painter().add(Shape::line(pts, Stroke::new(2.2_f32, th.accent)));
+    ui.ctx().request_repaint_after(Duration::from_millis(16));
 }
 
 fn fmt_time(secs: f64) -> String {
     let s = secs.max(0.0) as u64;
     format!("{}:{:02}", s / 60, s % 60)
-}
-
-fn vgradient(p: &egui::Painter, r: Rect, top: Color32, bot: Color32) {
-    let mut m = egui::Mesh::default();
-    m.colored_vertex(r.left_top(), top);
-    m.colored_vertex(r.right_top(), top);
-    m.colored_vertex(r.right_bottom(), bot);
-    m.colored_vertex(r.left_bottom(), bot);
-    m.add_triangle(0, 1, 2);
-    m.add_triangle(0, 2, 3);
-    p.add(Shape::mesh(m));
 }
 
 fn thumb(ui: &egui::Ui, id: &str, rect: Rect, radius: f32) {
@@ -547,189 +723,255 @@ fn thumb(ui: &egui::Ui, id: &str, rect: Rect, radius: f32) {
         .paint_at(ui, rect);
 }
 
+/// Round icon button with a Material state layer. `circle` draws a filled accent FAB.
 fn icon_btn(ui: &mut egui::Ui, th: Theme, icon: Icon, size: f32, circle: bool, active: bool) -> egui::Response {
     let (rect, resp) = ui.allocate_exact_size(Vec2::splat(size), Sense::click());
-    let hot = resp.hovered();
+    let k = anim_bool(ui, resp.id.with("h"), resp.hovered());
+    let press = anim_bool(ui, resp.id.with("p"), resp.is_pointer_button_down_on());
     let c = rect.center();
-    let p = ui.painter();
+    let p = ui.painter().clone();
     let fg;
     if circle {
-        // Accent-filled circle with a dark glyph - the signature play button.
-        let fill = if hot { th.accent.gamma_multiply(0.85) } else { th.accent };
-        p.circle_filled(c, size / 2.0, fill);
-        fg = if th.light { Color32::WHITE } else { rgb(20, 15, 11) };
+        // Filled accent FAB with elevation, like the Material play button.
+        let s = size * (1.0 - 0.05 * press);
+        if k > 0.01 || press > 0.01 {
+            soft_shadow(&p, Rect::from_center_size(c, Vec2::splat(s - 4.0)), s / 2.0, (90.0 * k.max(press)) as u8, 3.0 + 2.0 * k, 12.0);
+        }
+        p.circle_filled(c, s / 2.0, lerp_col(th.accent, lerp_col(th.accent, th.text, 0.10), k));
+        if k > 0.01 {
+            p.circle_filled(c, s / 2.0, Color32::from_white_alpha((24.0 * k) as u8));
+        }
+        fg = on_accent(th);
     } else {
-        if hot {
-            // Soft hover disc behind the glyph.
-            p.circle_filled(c, size * 0.5, th.card2);
+        let r = size * 0.46;
+        if active {
+            p.circle_filled(c, r, th.accent.gamma_multiply(0.18));
+        } else if k > 0.01 {
+            p.circle_filled(c, r, th.text.gamma_multiply(0.08 * k));
         }
-        fg = if active { th.accent } else if hot { th.text } else { th.dim2 };
+        if press > 0.01 {
+            p.circle_filled(c, r, th.text.gamma_multiply(0.10 * press));
+        }
+        fg = if active { th.accent } else { lerp_col(th.dim2, th.text, k) };
     }
-    let s = size * if circle { 0.26 } else { 0.22 };
-    match icon {
-        Icon::Play => {
-            p.add(Shape::convex_polygon(
-                vec![
-                    Pos2::new(c.x - s * 0.7, c.y - s * 1.1),
-                    Pos2::new(c.x - s * 0.7, c.y + s * 1.1),
-                    Pos2::new(c.x + s * 1.1, c.y),
-                ],
-                fg,
-                Stroke::NONE,
-            ));
-        }
-        Icon::Pause => {
-            for dx in [-0.55f32, 0.55] {
-                p.rect_filled(
-                    Rect::from_center_size(Pos2::new(c.x + s * dx, c.y), Vec2::new(s * 0.6, s * 2.0)),
-                    1.0,
-                    fg,
-                );
-            }
-        }
-        Icon::Next => {
-            p.add(Shape::convex_polygon(
-                vec![
-                    Pos2::new(c.x - s, c.y - s),
-                    Pos2::new(c.x - s, c.y + s),
-                    Pos2::new(c.x + s * 0.6, c.y),
-                ],
-                fg,
-                Stroke::NONE,
-            ));
-            p.rect_filled(
-                Rect::from_center_size(Pos2::new(c.x + s * 0.95, c.y), Vec2::new(s * 0.3, s * 2.0)),
-                1.0,
-                fg,
-            );
-        }
-        Icon::Prev => {
-            p.add(Shape::convex_polygon(
-                vec![
-                    Pos2::new(c.x + s, c.y - s),
-                    Pos2::new(c.x + s, c.y + s),
-                    Pos2::new(c.x - s * 0.6, c.y),
-                ],
-                fg,
-                Stroke::NONE,
-            ));
-            p.rect_filled(
-                Rect::from_center_size(Pos2::new(c.x - s * 0.95, c.y), Vec2::new(s * 0.3, s * 2.0)),
-                1.0,
-                fg,
-            );
-        }
-        Icon::Shuffle => {
-            // Two crossing arrows with solid wedge arrowheads in the top-right
-            // and bottom-right corners.
-            let w = s * 1.6;  // half width
-            let h = s * 1.0;  // half height
-            let a = s * 0.72; // corner arrowhead size
-            let (l, r, t, b) = (c.x - w, c.x + w, c.y - h, c.y + h);
-            p.line_segment([Pos2::new(l, b), Pos2::new(r, t)], Stroke::new(1.5_f32, fg));
-            p.line_segment([Pos2::new(l, t), Pos2::new(r, b)], Stroke::new(1.5_f32, fg));
-            // top-right wedge (arrow pointing up-right into the corner)
-            p.add(Shape::convex_polygon(
-                vec![Pos2::new(r - a, t), Pos2::new(r, t), Pos2::new(r, t + a)],
-                fg,
-                Stroke::NONE,
-            ));
-            // bottom-right wedge (arrow pointing down-right into the corner)
-            p.add(Shape::convex_polygon(
-                vec![Pos2::new(r - a, b), Pos2::new(r, b), Pos2::new(r, b - a)],
-                fg,
-                Stroke::NONE,
-            ));
-        }
-        Icon::Repeat => {
-            // Loop of two opposing arrows: top edge points right, bottom edge
-            // points left, joined by stubs on opposite sides.
-            let w = s * 1.6;   // half width
-            let h = s * 0.95;  // half height
-            let a = s * 0.62;  // arrowhead length
-            let aw = s * 0.48; // arrowhead half-width
-            let (l, r, t, b) = (c.x - w, c.x + w, c.y - h, c.y + h);
-            let st = Stroke::new(1.5_f32, fg);
-            p.line_segment([Pos2::new(l, t), Pos2::new(r - a, t)], st);
-            p.line_segment([Pos2::new(r, b), Pos2::new(l + a, b)], st);
-            p.line_segment([Pos2::new(l, t), Pos2::new(l, c.y)], st);
-            p.line_segment([Pos2::new(r, b), Pos2::new(r, c.y)], st);
-            p.add(Shape::convex_polygon(
-                vec![Pos2::new(r - a, t - aw), Pos2::new(r - a, t + aw), Pos2::new(r, t)],
-                fg,
-                Stroke::NONE,
-            ));
-            p.add(Shape::convex_polygon(
-                vec![Pos2::new(l + a, b - aw), Pos2::new(l + a, b + aw), Pos2::new(l, b)],
-                fg,
-                Stroke::NONE,
-            ));
-        }
-        Icon::Heart => {
-            let r = s * 1.1;
-            p.circle_filled(Pos2::new(c.x - r * 0.5, c.y - r * 0.35), r * 0.62, fg);
-            p.circle_filled(Pos2::new(c.x + r * 0.5, c.y - r * 0.35), r * 0.62, fg);
-            p.add(Shape::convex_polygon(
-                vec![Pos2::new(c.x - r * 1.05, c.y - r * 0.15), Pos2::new(c.x + r * 1.05, c.y - r * 0.15), Pos2::new(c.x, c.y + r * 1.15)],
-                fg,
-                Stroke::NONE,
-            ));
-        }
-    }
-    if hot {
-        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-    }
-    resp
-}
-
-fn bar(ui: &mut egui::Ui, th: Theme, frac: f32, width: f32) -> egui::Response {
-    let (rect, resp) = ui.allocate_exact_size(Vec2::new(width.max(20.0), 18.0), Sense::click_and_drag());
-    let y = rect.center().y;
-    let rail = Rect::from_min_max(Pos2::new(rect.left(), y - 2.0), Pos2::new(rect.right(), y + 2.0));
-    let x = rect.left() + rect.width() * frac.clamp(0.0, 1.0);
-    let hot = resp.hovered() || resp.dragged();
-    let p = ui.painter();
-    p.rect_filled(rail, 2.0, th.card2);
-    p.rect_filled(
-        Rect::from_min_max(rail.min, Pos2::new(x, rail.max.y)),
-        2.0,
-        if hot { th.accent } else { th.text },
-    );
-    if hot {
-        p.circle_filled(Pos2::new(x, y), 6.0, th.text);
-        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-    }
-    resp
-}
-
-fn nav_item(ui: &mut egui::Ui, th: Theme, icon: Glyph, label: &str, active: bool) -> egui::Response {
-    let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 38.0), Sense::click());
-    let k = ui.ctx().animate_bool(resp.id, resp.hovered());
-    let p = ui.painter();
-    if active {
-        p.rect_filled(rect, 10.0, th.accent.gamma_multiply(0.15));
-    } else if k > 0.01 {
-        p.rect_filled(rect, 10.0, th.accent.gamma_multiply(0.08 * k));
-    }
-    let col = if active { th.accent } else { lerp_col(th.dim2, th.text, k) };
-    draw_glyph(p, icon, Pos2::new(rect.left() + 24.0, rect.center().y), col);
-    p.text(
-        Pos2::new(rect.left() + 46.0, rect.center().y),
-        Align2::LEFT_CENTER,
-        label,
-        FontId::proportional(14.5),
-        if active { th.text } else { lerp_col(th.dim2, th.text, k) },
-    );
+    let glyph = icon_char(icon, active);
+    p.text(c, Align2::CENTER_CENTER, glyph, icon_font(size * if circle { 0.58 } else { 0.62 }), fg);
+    ripple(ui, &resp, rect, size / 2.0, if circle { on_accent(th) } else { th.accent });
     if resp.hovered() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
     }
     resp
 }
 
-fn accent_button(th: Theme, text: &str) -> egui::Button<'static> {
-    egui::Button::new(RichText::new(text.to_string()).strong().color(Color32::WHITE))
+/// Round icon button for any Material icon code point (arrows, close, delete ...).
+pub(crate) fn glyph_btn(ui: &mut egui::Ui, th: Theme, glyph: &str, size: f32, active: bool) -> egui::Response {
+    let (rect, resp) = ui.allocate_exact_size(Vec2::splat(size), Sense::click());
+    let k = anim_bool(ui, resp.id.with("h"), resp.hovered());
+    let press = anim_bool(ui, resp.id.with("p"), resp.is_pointer_button_down_on());
+    let c = rect.center();
+    let p = ui.painter().clone();
+    let r = size * 0.46;
+    if active {
+        p.circle_filled(c, r, th.accent.gamma_multiply(0.18));
+    } else if k > 0.01 {
+        p.circle_filled(c, r, th.text.gamma_multiply(0.08 * k));
+    }
+    if press > 0.01 {
+        p.circle_filled(c, r, th.text.gamma_multiply(0.10 * press));
+    }
+    let fg = if active { th.accent } else { lerp_col(th.dim2, th.text, k) };
+    p.text(c, Align2::CENTER_CENTER, glyph, icon_font(size * 0.58), fg);
+    ripple(ui, &resp, rect, size / 2.0, th.accent);
+    if resp.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    resp
+}
+
+/// Material 3 slider: thick rounded active track, gap around a growing handle, stop dot.
+fn bar(ui: &mut egui::Ui, th: Theme, frac: f32, width: f32) -> egui::Response {
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(width.max(24.0), 24.0), Sense::click_and_drag());
+    let k = anim_bool(ui, resp.id.with("h"), resp.hovered() || resp.dragged());
+    let y = rect.center().y;
+    let f = frac.clamp(0.0, 1.0);
+    let x = rect.left() + rect.width() * f;
+    let hr = 5.0 + 3.0 * k;
+    let ah = 3.0 + 3.0 * k;
+    let p = ui.painter();
+    // Inactive track up to the stop dot (a visible step above the surface).
+    let idle_track = lerp_col(th.panel, th.text, 0.16);
+    let stop_x = rect.right() - 4.0;
+    p.rect_filled(
+        Rect::from_min_max(Pos2::new(rect.left(), y - 2.0), Pos2::new(stop_x, y + 2.0)),
+        2.0,
+        idle_track,
+    );
+    p.circle_filled(Pos2::new(stop_x, y), 2.0, idle_track);
+    // Active track, stopping before the handle to leave the M3 gap.
+    let gap = hr + 2.0;
+    let active_end = (x - gap).max(rect.left());
+    if active_end > rect.left() + 0.5 {
+        p.rect_filled(
+            Rect::from_min_max(Pos2::new(rect.left(), y - ah / 2.0), Pos2::new(active_end, y + ah / 2.0)),
+            ah / 2.0,
+            th.accent,
+        );
+    }
+    if x + gap < stop_x {
+        p.rect_filled(
+            Rect::from_min_max(Pos2::new(x + gap, y - 2.0), Pos2::new(stop_x, y + 2.0)),
+            2.0,
+            idle_track,
+        );
+    }
+    // Handle with a soft state layer when hovered.
+    if k > 0.01 {
+        p.circle_filled(Pos2::new(x, y), hr + 6.0 * k, th.accent.gamma_multiply(0.18 * k));
+    }
+    p.circle_filled(Pos2::new(x, y), hr, th.accent);
+    if k > 0.01 {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    resp
+}
+
+/// Material 3 navigation drawer item: pill indicator, icon and label.
+fn nav_item(ui: &mut egui::Ui, th: Theme, icon: Glyph, label: &str, active: bool) -> egui::Response {
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 52.0), Sense::click());
+    let k = anim_bool(ui, resp.id.with("h"), resp.hovered());
+    let ak = anim_bool(ui, resp.id.with("a"), active);
+    let press = anim_bool(ui, resp.id.with("p"), resp.is_pointer_button_down_on());
+    let p = ui.painter().clone();
+    let pill = rect.shrink2(Vec2::new(0.0, 4.0));
+    if ak > 0.01 {
+        p.rect_filled(pill, 26.0, th.accent.gamma_multiply(0.18 * ak));
+    }
+    if k > 0.01 || press > 0.01 {
+        p.rect_filled(pill, 26.0, th.text.gamma_multiply((0.07 * k + 0.05 * press) * (1.0 - ak)));
+    }
+    let col = if active { th.accent } else { lerp_col(th.dim2, th.text, k) };
+    p.text(
+        Pos2::new(rect.left() + 26.0, rect.center().y),
+        Align2::CENTER_CENTER,
+        glyph_char(icon),
+        icon_font(22.0 * (1.0 + 0.06 * ak)),
+        col,
+    );
+    p.text(
+        Pos2::new(rect.left() + 50.0, rect.center().y),
+        Align2::LEFT_CENTER,
+        label,
+        medium_id(14.5),
+        if active { th.text } else { lerp_col(th.dim2, th.text, k) },
+    );
+    ripple(ui, &resp, pill, 26.0, th.accent);
+    if resp.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    resp
+}
+
+/// Filled button with a leading Material icon.
+pub(crate) fn m3_filled(th: Theme, glyph: &str, label: &str) -> egui::Button<'static> {
+    egui::Button::new(icon_text(glyph, label, 14.0, on_accent(th)))
         .fill(th.accent)
-        .rounding(8.0)
+        .rounding(20.0)
+        .min_size(Vec2::new(0.0, 40.0))
+}
+
+/// Tonal button (accent container fill) with a leading icon.
+pub(crate) fn m3_tonal(th: Theme, glyph: &str, label: &str) -> egui::Button<'static> {
+    egui::Button::new(icon_text(glyph, label, 14.0, th.accent))
+        .fill(th.accent.gamma_multiply(0.16))
+        .rounding(20.0)
+        .min_size(Vec2::new(0.0, 40.0))
+}
+
+/// Outlined button with a leading icon.
+pub(crate) fn m3_outlined(th: Theme, glyph: &str, label: &str) -> egui::Button<'static> {
+    egui::Button::new(icon_text(glyph, label, 14.0, th.text))
+        .fill(Color32::TRANSPARENT)
+        .stroke(Stroke::new(1.0_f32, outline(th)))
+        .rounding(20.0)
+        .min_size(Vec2::new(0.0, 40.0))
+}
+
+/// Material 3 filter chip / assist chip with an optional leading icon and animated fill.
+pub(crate) fn chip(ui: &mut egui::Ui, th: Theme, _glyph: &str, label: &str, active: bool) -> egui::Response {
+    // Clean text-only capsule: no icon, regular weight label, compact size.
+    let size = 12.0_f32;
+    let pad = 12.0_f32;
+    let h = 28.0_f32;
+    let font = FontId::proportional(size);
+    let tw = ui.fonts(|f| f.layout_no_wrap(label.to_owned(), font.clone(), Color32::WHITE).rect.width());
+    let w = pad * 2.0 + tw;
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(w, h), Sense::click());
+    let k = anim_bool(ui, resp.id.with("h"), resp.hovered());
+    let ak = anim_bool(ui, resp.id.with("a"), active);
+    let press = anim_bool(ui, resp.id.with("p"), resp.is_pointer_button_down_on());
+    let p = ui.painter().clone();
+    let fill = lerp_col(lerp_col(th.card, th.card2, k), th.accent, ak);
+    p.rect_filled(rect, h / 2.0, fill);
+    if ak < 0.99 {
+        p.rect_stroke(rect, h / 2.0, Stroke::new(1.0_f32, lerp_col(lerp_col(outline(th), th.text, 0.10 * k), th.accent, ak)));
+    }
+    if press > 0.01 {
+        p.rect_filled(rect, h / 2.0, th.text.gamma_multiply(0.06 * press * (1.0 - ak)));
+    }
+    let col = lerp_col(lerp_col(th.dim2, th.text, k), on_accent(th), ak);
+    p.text(rect.center(), Align2::CENTER_CENTER, label, font, col);
+    ripple(ui, &resp, rect, h / 2.0, th.accent);
+    if resp.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    resp
+}
+
+/// Material 3 switch (used by Settings): animated track and thumb.
+pub(crate) fn m3_switch(ui: &mut egui::Ui, th: Theme, on: &mut bool) -> egui::Response {
+    let (rect, mut resp) = ui.allocate_exact_size(Vec2::new(52.0, 32.0), Sense::click());
+    let k = ui.ctx().animate_bool_with_time_and_easing(resp.id.with("k"), *on, 0.20, ease_out);
+    let hov = anim_bool(ui, resp.id.with("h"), resp.hovered());
+    let p = ui.painter().clone();
+    let track = Rect::from_center_size(rect.center(), Vec2::new(52.0, 32.0));
+    let fill = lerp_col(th.card2, th.accent, k);
+    p.rect_filled(track, 16.0, fill);
+    if k < 0.99 {
+        p.rect_stroke(track, 16.0, Stroke::new(2.0_f32, lerp_col(outline(th), th.accent, k)));
+    }
+    if hov > 0.01 {
+        p.circle_filled(rect.center(), 20.0, th.accent.gamma_multiply(0.12 * hov));
+    }
+    let r = 8.0 + 4.0 * k;
+    let cx = track.left() + 16.0 + (track.width() - 32.0) * k;
+    let thumb_col = lerp_col(th.dim2, on_accent(th), k);
+    p.circle_filled(Pos2::new(cx, rect.center().y), r, thumb_col);
+    if resp.clicked() {
+        *on = !*on;
+        resp.mark_changed();
+    }
+    if resp.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    resp
+}
+
+/// Back button used by detail pages: M3 tonal pill with an arrow icon.
+pub(crate) fn back_button(ui: &mut egui::Ui, th: Theme) -> egui::Response {
+    ui.add(m3_tonal(th, ic::BACK, "Back").min_size(Vec2::new(0.0, 36.0)))
+}
+
+/// "Now playing" equalizer mark: three animated bars.
+pub(crate) fn eq_mark(ui: &mut egui::Ui, th: Theme, playing: bool) {
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(18.0, 16.0), Sense::hover());
+    let t = ui.input(|i| i.time) as f32;
+    let p = ui.painter();
+    for (i, dx) in [-5.0f32, 0.0, 5.0].iter().enumerate() {
+        let ph = t * 6.0 + i as f32 * 1.3;
+        let h = if playing { 5.0 + 8.0 * (0.5 + 0.5 * ph.sin()) } else { 5.0 + 3.0 * i as f32 };
+        let r = Rect::from_center_size(Pos2::new(rect.center().x + dx, rect.center().y), Vec2::new(3.0, h));
+        p.rect_filled(r, 1.5, th.accent);
+    }
 }
 
 /// Load system fonts as fallbacks for scripts egui's built-in font lacks
@@ -834,13 +1076,34 @@ fn setup_fonts(ctx: &egui::Context) {
             }
         }
     }
-    // Serif display family for titles (Noto Serif on most distros, DejaVu fallback).
-    // Missing glyphs fall through to the default proportional family.
+    // Material You typography: bundled Noto Sans Regular / Medium / Bold.
+    // Regular replaces egui's thin default for body text; Medium is used for
+    // labels and controls; Bold for headings and titles.
+    fonts.font_data.insert(M3_SANS.to_owned(), FontData::from_static(include_bytes!("../assets/fonts/NotoSans-Regular.ttf")));
+    fonts.font_data.insert(M3_MEDIUM.to_owned(), FontData::from_static(include_bytes!("../assets/fonts/NotoSans-Medium.ttf")));
+    fonts.font_data.insert(M3_BOLD.to_owned(), FontData::from_static(include_bytes!("../assets/fonts/NotoSans-Bold.ttf")));
+    if let Some(f) = fonts.families.get_mut(&FontFamily::Proportional) {
+        f.insert(0, M3_SANS.to_owned());
+    }
     let tail: Vec<String> = fonts
         .families
         .get(&FontFamily::Proportional)
         .cloned()
         .unwrap_or_default();
+    let fallback: Vec<String> = tail.iter().filter(|n| n.as_str() != M3_SANS).cloned().collect();
+    for (fam, name) in [(M3_MEDIUM, "m3-medium-src"), (M3_BOLD, "m3-bold-src")] {
+        let file: &'static [u8] = if fam == M3_MEDIUM {
+            include_bytes!("../assets/fonts/NotoSans-Medium.ttf")
+        } else {
+            include_bytes!("../assets/fonts/NotoSans-Bold.ttf")
+        };
+        fonts.font_data.insert(name.to_owned(), FontData::from_static(file));
+        let mut list = vec![name.to_owned()];
+        list.extend(fallback.iter().cloned());
+        fonts.families.insert(FontFamily::Name(fam.into()), list);
+    }
+    // Serif display family kept as an optional extra (Noto Serif on most distros).
+    // Missing glyphs fall through to the default proportional family.
     for (fam, candidates) in [
         ("rustym-serif", ["NotoSerif-Regular", "NotoSerif-Medium", "DejaVuSerif", "LiberationSerif-Regular", "FreeSerif"].as_slice()),
         ("rustym-serif-italic", ["NotoSerif-Italic", "DejaVuSerif-Italic", "LiberationSerif-Italic"].as_slice()),
@@ -874,11 +1137,24 @@ fn setup_fonts(ctx: &egui::Context) {
         "bundled-bengali".to_owned(),
         FontData::from_static(include_bytes!("../assets/fonts/FreeSans-Bengali-subset.ttf")),
     );
-    for fam in [FontFamily::Proportional, FontFamily::Monospace] {
+    for fam in [
+        FontFamily::Proportional,
+        FontFamily::Monospace,
+        FontFamily::Name(M3_MEDIUM.into()),
+        FontFamily::Name(M3_BOLD.into()),
+    ] {
         if let Some(f) = fonts.families.get_mut(&fam) {
             f.push("bundled-bengali".to_owned());
         }
     }
+    // Material You icon font (bundled, Apache 2.0): a private-use glyph set mapped by code point.
+    fonts.font_data.insert(
+        M3_ICONS.to_owned(),
+        FontData::from_static(include_bytes!("../assets/fonts/MaterialIconsRound-Regular.otf")),
+    );
+    fonts
+        .families
+        .insert(FontFamily::Name(M3_ICONS.into()), vec![M3_ICONS.to_owned()]);
     eprintln!("[rustym] fonts: {} system fallback fonts loaded: {:?}", found.len(), found);
     let _ = BASE_FONTS.set(fonts.clone());
     ctx.set_fonts(fonts);
@@ -916,7 +1192,12 @@ fn load_cjk_fonts(ctx: &egui::Context) {
         if let Ok(bytes) = std::fs::read(Path::new(p)) {
             let name = format!("sysfont-cjk-{i}");
             fonts.font_data.insert(name.clone(), FontData::from_owned(bytes));
-            for fam in [FontFamily::Proportional, FontFamily::Monospace] {
+            for fam in [
+                FontFamily::Proportional,
+                FontFamily::Monospace,
+                FontFamily::Name(M3_MEDIUM.into()),
+                FontFamily::Name(M3_BOLD.into()),
+            ] {
                 if let Some(f) = fonts.families.get_mut(&fam) {
                     f.push(name.clone());
                 }
@@ -940,16 +1221,37 @@ fn fake_levels(t: f32) -> Vec<f32> {
 fn draw_viz(ui: &mut egui::Ui, th: Theme, lv: &[f32], style: usize, size: Vec2) -> egui::Response {
     let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
     let p = ui.painter_at(rect);
+    // Paused / silent: show a calm, dim idle wave instead of flat accent dots.
+    let t = ui.input(|i| i.time) as f32;
+    let idle = lv.is_empty() || (lv.iter().sum::<f32>() / lv.len() as f32) < 0.04;
+    let idle_v: Vec<f32> = if idle {
+        (0..lv.len().max(1))
+            .map(|i| {
+                let ph = t * 1.5 + i as f32 * 0.24;
+                0.18 + 0.16 * (0.5 + 0.5 * ph.sin()) + 0.07 * (0.5 + 0.5 * (t * 2.2 + i as f32 * 0.38).sin())
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let lv: &[f32] = if idle { &idle_v } else { lv };
     let n = lv.len();
+    let col = |v: f32| {
+        if idle {
+            th.text.gamma_multiply(0.10 + 0.16 * v)
+        } else {
+            th.accent.gamma_multiply(0.45 + 0.55 * v)
+        }
+    };
     match style {
         0 => {
             let gap = 4.0;
             let bw = ((rect.width() - gap * (n as f32 - 1.0)) / n as f32).max(1.0);
             for (i, &v) in lv.iter().enumerate() {
-                let h = (v * rect.height()).max(3.0);
+                let h = (v * rect.height()).max(4.0);
                 let x = rect.left() + i as f32 * (bw + gap);
                 let r = Rect::from_min_max(Pos2::new(x, rect.bottom() - h), Pos2::new(x + bw, rect.bottom()));
-                p.rect_filled(r, bw / 2.0, th.accent.gamma_multiply(0.45 + 0.55 * v));
+                p.rect_filled(r, bw / 2.0, col(v));
             }
         }
         1 => {
@@ -957,10 +1259,10 @@ fn draw_viz(ui: &mut egui::Ui, th: Theme, lv: &[f32], style: usize, size: Vec2) 
             let bw = ((rect.width() - gap * (n as f32 - 1.0)) / n as f32).max(1.0);
             let mid = rect.center().y;
             for (i, &v) in lv.iter().enumerate() {
-                let h = (v * rect.height() * 0.5).max(2.0);
+                let h = (v * rect.height() * 0.5).max(3.0);
                 let x = rect.left() + i as f32 * (bw + gap);
                 let r = Rect::from_min_max(Pos2::new(x, mid - h), Pos2::new(x + bw, mid + h));
-                p.rect_filled(r, bw / 2.0, th.accent.gamma_multiply(0.45 + 0.55 * v));
+                p.rect_filled(r, bw / 2.0, col(v));
             }
         }
         _ => {
@@ -974,14 +1276,17 @@ fn draw_viz(ui: &mut egui::Ui, th: Theme, lv: &[f32], style: usize, size: Vec2) 
                 let v = lv[(k * n / 48).min(n - 1)];
                 let a = i as f32 / spokes as f32 * std::f32::consts::TAU - std::f32::consts::FRAC_PI_2;
                 let (s, co) = a.sin_cos();
-                let r1 = r0 + 3.0 + v * (rmax - r0);
+                let r1 = r0 + 4.0 + v * (rmax - r0);
                 p.line_segment(
                     [Pos2::new(c.x + co * r0, c.y + s * r0), Pos2::new(c.x + co * r1, c.y + s * r1)],
-                    Stroke::new(3.0_f32, th.accent.gamma_multiply(0.4 + 0.6 * v)),
+                    Stroke::new(4.0_f32, col(v)),
                 );
             }
-            p.circle_stroke(c, r0 - 2.0, Stroke::new(2.0_f32, th.card2));
+            p.circle_stroke(c, r0 - 3.0, Stroke::new(2.0_f32, th.card2));
         }
+    }
+    if idle {
+        ui.ctx().request_repaint_after(Duration::from_millis(70));
     }
     if resp.hovered() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
@@ -1002,48 +1307,70 @@ fn track_row(
     liked: &HashSet<String>,
     act: &mut Option<Act>,
 ) {
-    let row_h = 58.0;
+    let row_h = 64.0;
     ui.push_id((salt, i), |ui| {
         let playing = cur == Some(t.id.as_str());
         let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), row_h), Sense::click());
         let hovered = resp.hovered();
-        let p = ui.painter();
+        let k = anim_bool(ui, resp.id.with("h"), hovered);
+        let press = anim_bool(ui, resp.id.with("p"), resp.is_pointer_button_down_on());
+        let p = ui.painter().clone();
+        let shape = rect.shrink2(Vec2::new(0.0, 2.0));
         if playing {
-            p.rect_filled(rect, 10.0, th.accent.gamma_multiply(0.12));
-        } else if hovered {
-            p.rect_filled(rect, 10.0, th.card);
+            p.rect_filled(shape, 18.0, th.accent.gamma_multiply(0.14));
+        } else if k > 0.01 {
+            p.rect_filled(shape, 18.0, th.card.gamma_multiply(k));
         }
-        let img = Rect::from_min_size(rect.min + Vec2::new(8.0, 6.5), Vec2::new(45.0, 45.0));
-        thumb(ui, &t.id, img, 8.0);
+        if press > 0.01 {
+            p.rect_filled(shape, 18.0, th.text.gamma_multiply(0.05 * press));
+        }
+        let img = Rect::from_min_size(shape.min + Vec2::new(10.0, 8.0), Vec2::splat(48.0));
+        thumb(ui, &t.id, img, 14.0);
         let tx = img.right() + 14.0;
-        let clip = Rect::from_min_max(Pos2::new(tx, rect.top()), Pos2::new(rect.right() - 116.0, rect.bottom()));
+        let clip = Rect::from_min_max(Pos2::new(tx, rect.top()), Pos2::new(rect.right() - 150.0, rect.bottom()));
         let pc = p.with_clip_rect(clip);
         pc.text(
             Pos2::new(tx, rect.center().y - 10.0),
             Align2::LEFT_CENTER,
             &t.title,
-            FontId::proportional(15.0),
+            medium_id(15.0),
             if playing { th.accent } else { th.text },
         );
         let sub = if t.album.is_empty() { t.artist.clone() } else { format!("{} · {}", t.artist, t.album) };
         pc.text(Pos2::new(tx, rect.center().y + 11.0), Align2::LEFT_CENTER, sub, FontId::proportional(13.0), th.dim);
         if let Some(d) = t.dur {
-            p.text(Pos2::new(rect.right() - 14.0, rect.center().y), Align2::RIGHT_CENTER, fmt_time(d), FontId::proportional(13.0), th.dim);
+            p.text(Pos2::new(rect.right() - 16.0, rect.center().y), Align2::RIGHT_CENTER, fmt_time(d), FontId::proportional(12.5), th.dim);
         }
-        // + (add to playlist) or x (remove) button
-        let bc = Pos2::new(rect.right() - 76.0, rect.center().y);
-        let br = Rect::from_center_size(bc, Vec2::splat(30.0));
+        if playing {
+            let c = Pos2::new(rect.right() - 132.0, rect.center().y);
+            let t0 = ui.input(|i| i.time) as f32;
+            for (bi, dx) in [-4.0f32, 0.0, 4.0].iter().enumerate() {
+                let ph = t0 * 6.0 + bi as f32 * 1.3;
+                let h = 5.0 + 9.0 * (0.5 + 0.5 * ph.sin());
+                p.rect_filled(
+                    Rect::from_center_size(Pos2::new(c.x + dx, c.y), Vec2::new(3.0, h)),
+                    1.5,
+                    th.accent,
+                );
+            }
+        }
+        // + (add to playlist) or x (remove) button, as a tonal circle button.
+        let bc = Pos2::new(rect.right() - 74.0, rect.center().y);
+        let br = Rect::from_center_size(bc, Vec2::splat(36.0));
         let bresp = ui.interact(br, ui.make_persistent_id(("rowbtn", i)), Sense::click());
-        let col = if bresp.hovered() { th.accent } else if hovered { th.dim2 } else { th.dim };
-        let st = Stroke::new(2.0_f32, col);
-        let p = ui.painter();
-        if removable {
-            p.line_segment([bc + Vec2::new(-5.0, -5.0), bc + Vec2::new(5.0, 5.0)], st);
-            p.line_segment([bc + Vec2::new(-5.0, 5.0), bc + Vec2::new(5.0, -5.0)], st);
-        } else {
-            p.line_segment([bc + Vec2::new(-6.0, 0.0), bc + Vec2::new(6.0, 0.0)], st);
-            p.line_segment([bc + Vec2::new(0.0, -6.0), bc + Vec2::new(0.0, 6.0)], st);
+        let bk = anim_bool(ui, bresp.id.with("hb"), bresp.hovered());
+        let p = ui.painter().clone();
+        if bk > 0.01 || bresp.hovered() {
+            p.circle_filled(bc, 16.0, th.accent.gamma_multiply(0.16 * bk.max(0.5)));
         }
+        let col = if bresp.hovered() { th.accent } else { lerp_col(th.dim, th.dim2, k) };
+        p.text(
+            bc,
+            Align2::CENTER_CENTER,
+            if removable { ic::CLOSE } else { ic::ADD },
+            icon_font(20.0),
+            col,
+        );
         if hovered {
             ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
         }
@@ -1052,6 +1379,7 @@ fn track_row(
         } else if resp.clicked() {
             *act = Some(Act::Play(i));
         }
+        ripple(ui, &resp, shape, 18.0, th.accent);
         let is_liked = liked.contains(&t.id);
         let local = !t.local.is_empty();
         resp.context_menu(|ui| {
@@ -1094,12 +1422,12 @@ fn track_row(
 }
 
 fn draw_tracks(ui: &mut egui::Ui, th: Theme, tracks: &[Track], cur: Option<&str>, removable: bool, liked: &HashSet<String>) -> Option<Act> {
-    let row_h = 58.0;
+    let row_h = 64.0;
     let mut act: Option<Act> = None;
     egui::ScrollArea::vertical()
         .auto_shrink([false, false])
         .show_rows(ui, row_h, tracks.len(), |ui, range| {
-            ui.spacing_mut().item_spacing.y = 2.0;
+            ui.spacing_mut().item_spacing.y = 4.0;
             for i in range {
                 track_row(ui, th, &tracks[i], i, "tr", cur, removable, liked, &mut act);
             }
@@ -1229,6 +1557,9 @@ struct Rustym {
     last_current_id: String,
     /// Set when the track changes or text is typed: run the lazy CJK font check.
     cjk_check: bool,
+    /// Page transition (Material motion): last view drawn and the flip state.
+    last_view: View,
+    page_started: f64,
 }
 
 impl Rustym {
@@ -1340,6 +1671,8 @@ impl Rustym {
             tray_checked: Instant::now(),
             last_current_id: String::new(),
             cjk_check: true,
+            last_view: View::Home,
+            page_started: 0.0,
         };
         let _ = app.cmd.send(Cmd::Shuffle(app.cfg.shuffle));
         let _ = app.cmd.send(Cmd::SetRepeat(app.cfg.repeat));
@@ -1982,30 +2315,27 @@ impl Rustym {
     fn sidebar(&mut self, ctx: &egui::Context) {
         let th = self.theme;
         egui::SidePanel::left("side")
-            .exact_width(214.0)
+            .exact_width(240.0)
             .resizable(false)
-            .frame(egui::Frame::none().fill(th.panel).inner_margin(Margin::symmetric(14.0, 20.0)))
+            .frame(egui::Frame::none().fill(th.panel).inner_margin(Margin::symmetric(16.0, 20.0)))
             .show(ctx, |ui| {
+                // Brand: Material icon badge + wordmark.
                 ui.horizontal(|ui| {
-                    let (r, _) = ui.allocate_exact_size(Vec2::splat(26.0), Sense::hover());
-                    ui.painter().circle_filled(r.center(), 13.0, th.accent);
-                    ui.painter().add(Shape::convex_polygon(
-                        vec![
-                            Pos2::new(r.center().x - 4.0, r.center().y - 6.0),
-                            Pos2::new(r.center().x - 4.0, r.center().y + 6.0),
-                            Pos2::new(r.center().x + 6.0, r.center().y),
-                        ],
-                        // Dark glyph on the accent dot, like the accent play button
-                        rgb(20, 15, 11),
-                        Stroke::NONE,
-                    ));
-                    ui.label(RichText::new("R U S T Y M").size(17.5).strong().color(th.text));
+                    let (r, _) = ui.allocate_exact_size(Vec2::splat(38.0), Sense::hover());
+                    let p = ui.painter();
+                    soft_shadow(p, Rect::from_center_size(r.center(), Vec2::splat(30.0)), 19.0, 70, 3.0, 8.0);
+                    p.circle_filled(r.center(), 19.0, th.accent);
+                    p.text(r.center(), Align2::CENTER_CENTER, ic::NOTE, icon_font(22.0), on_accent(th));
+                    ui.add_space(4.0);
+                    ui.vertical(|ui| {
+                        ui.spacing_mut().item_spacing.y = 0.0;
+                        ui.label(RichText::new("Rustym").font(bold_id(20.0)).color(th.text));
+                        ui.label(RichText::new("YouTube Music").size(11.0).color(th.dim));
+                    });
                 });
-                ui.add_space(20.0);
+                ui.add_space(16.0);
 
-                // Slim navigation: everything else lives as tabs inside the pages
-                // (Albums/Artists -> tabs, Stats/Debug logs -> Settings tabs,
-                // Now playing -> opens automatically and via the player bar).
+                // Material navigation drawer.
                 let is_library = matches!(self.view, View::Albums | View::Artists);
                 let is_system = matches!(self.view, View::Settings | View::Stats | View::Logs);
                 let sections: [(&str, Vec<(&str, bool, Glyph, View)>); 3] = [
@@ -2020,10 +2350,10 @@ impl Rustym {
                         "LIBRARY",
                         vec![
                             ("Liked songs", self.view == View::Liked, Glyph::Heart, View::Liked),
-                            ("Playlists", self.view == View::Playlists || matches!(self.view, View::Playlist(_) | View::Remote(_)), Glyph::List, View::Playlists),
-                            ("Albums & Artists", is_library, Glyph::List, View::Albums),
-                            ("History", self.view == View::History, Glyph::Wave, View::History),
-                            ("Local files", self.view == View::Local, Glyph::List, View::Local),
+                            ("Playlists", self.view == View::Playlists || matches!(self.view, View::Playlist(_) | View::Remote(_)), Glyph::Playlist, View::Playlists),
+                            ("Albums & Artists", is_library, Glyph::Album, View::Albums),
+                            ("History", self.view == View::History, Glyph::History, View::History),
+                            ("Local files", self.view == View::Local, Glyph::Folder, View::Local),
                         ],
                     ),
                     (
@@ -2031,60 +2361,67 @@ impl Rustym {
                         vec![("Settings", is_system, Glyph::Gear, View::Settings)],
                     ),
                 ];
-                let nav_h = (ui.available_height() - 120.0).max(160.0);
+                let nav_h = (ui.available_height() - 150.0).max(150.0);
                 egui::ScrollArea::vertical().max_height(nav_h).auto_shrink([false, true]).show(ui, |ui| {
                     for (section, items) in sections {
-                        ui.add_space(4.0);
-                        ui.label(RichText::new(section).size(9.5).strong().color(th.dim));
-                        ui.add_space(4.0);
+                        ui.add_space(2.0);
+                        ui.label(RichText::new(section).font(bold_id(10.5)).color(th.dim));
+                        ui.add_space(2.0);
                         for (name, active, g, v) in items {
                             if nav_item(ui, th, g, name, active).clicked() {
                                 self.back.clear();
                                 self.go(ctx, v);
                             }
                         }
-                        ui.add_space(6.0);
+                        ui.add_space(4.0);
                     }
                 });
 
-                // Your local playlists, right in the sidebar.
+                // Your local playlists, right in the drawer.
                 if !self.cfg.playlists.is_empty() {
                     ui.add_space(8.0);
                     ui.horizontal(|ui| {
-                        ui.label(RichText::new("YOUR PLAYLISTS").size(9.5).strong().color(th.dim));
+                        ui.label(RichText::new("PLAYLISTS").font(bold_id(10.5)).color(th.dim));
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            if ui.add(egui::Button::new(RichText::new("+").size(14.0).color(th.accent)).frame(false)).clicked() {
+                            if glyph_btn(ui, th, ic::PLAYLIST_ADD, 32.0, false).on_hover_text("All playlists").clicked() {
                                 self.back.clear();
                                 self.go(ctx, View::Playlists);
                             }
                         });
                     });
-                    ui.add_space(4.0);
                     let max_shown = 5.min(self.cfg.playlists.len());
                     for i in 0..max_shown {
-                        let p = &self.cfg.playlists[i];
+                        let name = self.cfg.playlists[i].name.clone();
+                        let first_id = self.cfg.playlists[i].tracks.first().map(|t| t.id.clone());
                         let active = matches!(self.view, View::Playlist(v) if v == i);
-                        let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 34.0), Sense::click());
-                        let k = ui.ctx().animate_bool(resp.id, resp.hovered());
-                        if active {
-                            ui.painter().rect_filled(rect, 9.0, th.accent.gamma_multiply(0.15));
-                        } else if k > 0.01 {
-                            ui.painter().rect_filled(rect, 9.0, th.accent.gamma_multiply(0.07 * k));
+                        let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 44.0), Sense::click());
+                        let k = anim_bool(ui, resp.id.with("h"), resp.hovered());
+                        let ak = anim_bool(ui, resp.id.with("a"), active);
+                        let p = ui.painter().clone();
+                        let shape = rect.shrink2(Vec2::new(0.0, 2.0));
+                        if ak > 0.01 {
+                            p.rect_filled(shape, 22.0, th.accent.gamma_multiply(0.18 * ak));
                         }
-                        let img = Rect::from_min_size(Pos2::new(rect.left() + 7.0, rect.center().y - 12.0), Vec2::splat(24.0));
-                        match p.tracks.first() {
-                            Some(t) => thumb(ui, &t.id, img, 6.0),
+                        if k > 0.01 {
+                            p.rect_filled(shape, 22.0, th.text.gamma_multiply(0.07 * k));
+                        }
+                        let img = Rect::from_min_size(Pos2::new(shape.left() + 8.0, shape.center().y - 15.0), Vec2::splat(30.0));
+                        match &first_id {
+                            Some(id) => thumb(ui, id, img, 8.0),
                             None => {
-                                ui.painter().rect_filled(img, 6.0, th.card2);
+                                p.rect_filled(img, 8.0, th.card2);
+                                p.text(img.center(), Align2::CENTER_CENTER, ic::NOTE, icon_font(16.0), th.dim);
                             }
                         }
-                        ui.painter().text(
+                        let p = ui.painter().clone();
+                        p.text(
                             Pos2::new(img.right() + 10.0, rect.center().y),
                             Align2::LEFT_CENTER,
-                            short_name(&p.name, 18),
-                            FontId::proportional(13.5),
-                            if active { th.text } else { th.dim2 },
+                            short_name(&name, 18),
+                            medium_id(13.5),
+                            if active { th.text } else { lerp_col(th.dim2, th.text, k) },
                         );
+                        ripple(ui, &resp, shape, 22.0, th.accent);
                         if resp.clicked() {
                             self.back.clear();
                             self.go(ctx, View::Playlist(i));
@@ -2096,24 +2433,29 @@ impl Rustym {
 
                 ui.with_layout(Layout::bottom_up(Align::LEFT), |ui| {
                     if self.cfg.signed_in {
-                        // One aligned row: avatar | name | sign out (right).
-                        let w = ui.available_width();
-                        ui.allocate_ui_with_layout(Vec2::new(w, 40.0), Layout::left_to_right(Align::Center), |ui| {
-                            account_avatar(ui, th, &self.cfg.account_photo, &self.cfg.account_name, 34.0);
-                            ui.vertical(|ui| {
-                                ui.spacing_mut().item_spacing.y = 1.0;
-                                let nm = if self.cfg.account_name.is_empty() { "Signed in".to_string() } else { short_name(&self.cfg.account_name, 16) };
-                                ui.label(RichText::new(nm).size(13.0).strong().color(th.text));
-                                ui.label(RichText::new("● Google account").size(10.5).color(th.accent));
+                        egui::Frame::none()
+                            .fill(th.card)
+                            .rounding(20.0)
+                            .inner_margin(Margin::symmetric(12.0, 10.0))
+                            .show(ui, |ui| {
+                                ui.set_width(ui.available_width());
+                                ui.horizontal(|ui| {
+                                    account_avatar(ui, th, &self.cfg.account_photo, &self.cfg.account_name, 34.0);
+                                                        ui.vertical(|ui| {
+                        ui.spacing_mut().item_spacing.y = 1.0;
+                        let nm = if self.cfg.account_name.is_empty() { "Signed in".to_string() } else { short_name(&self.cfg.account_name, 14) };
+                        ui.label(RichText::new(nm).font(bold_id(13.0)).color(th.text));
+                        ui.label(RichText::new("Google account").size(10.5).color(th.dim));
+                    });
+                                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                        if glyph_btn(ui, th, ic::LOGOUT, 32.0, false).on_hover_text("Sign out").clicked() {
+                                            self.sign_out();
+                                        }
+                                    });
+                                });
                             });
-                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                if ui.add(egui::Button::new(RichText::new("Sign out").size(11.0).color(th.dim)).frame(false)).clicked() {
-                                    self.sign_out();
-                                }
-                            });
-                        });
                     } else if self.login_waiting {
-                        if ui.add(egui::Button::new(RichText::new("Cancel").size(12.0).color(th.dim)).frame(false)).clicked() {
+                        if chip(ui, th, ic::CLOSE, "Cancel", false).clicked() {
                             self.cancel_login();
                         }
                         ui.horizontal(|ui| {
@@ -2125,7 +2467,7 @@ impl Rustym {
                         }
                     } else {
                         if ui
-                            .add_sized([ui.available_width(), 40.0], accent_button(th, "Sign in with Google"))
+                            .add_sized([ui.available_width(), 44.0], m3_filled(th, ic::LOGIN, "Sign in with Google"))
                             .clicked()
                         {
                             self.start_login(ctx);
@@ -2141,97 +2483,124 @@ impl Rustym {
     fn player(&mut self, ctx: &egui::Context) {
         let th = self.theme;
         egui::TopBottomPanel::bottom("player")
-            .exact_height(96.0)
-            .frame(egui::Frame::none().fill(th.panel).inner_margin(Margin::symmetric(24.0, 12.0)))
+            .exact_height(112.0)
+            .frame(egui::Frame::none().fill(th.panel).inner_margin(Margin::symmetric(20.0, 10.0)))
             .show(ctx, |ui| {
-                let top = ui.max_rect().top() - 12.0;
-                ui.painter().line_segment(
-                    [Pos2::new(ui.max_rect().left() - 24.0, top), Pos2::new(ui.max_rect().right() + 24.0, top)],
-                    Stroke::new(1.0_f32, th.card2),
-                );
+                // Flat full-width mini-player bar.
                 let full = ui.max_rect();
+                let panel_top = full.top() - 10.0;
+                ui.painter().hline(
+                    ui.ctx().screen_rect().x_range(),
+                    panel_top + 0.5,
+                    Stroke::new(1.0_f32, lerp_col(th.panel, th.text, 0.12)),
+                );
                 let cur = self.snap.current.clone();
-                // Centre the controls on the whole app window (sidebar included),
-                // not just this panel. The widest centred row (the seek bar) decides
-                // how much room the sides get; they shrink on narrow windows.
+                // Three justified columns on the card: track info on the left,
+                // transport in the middle of the window, sound controls on the right.
                 let win_cx = ui.ctx().screen_rect().center().x;
                 const HALF_ROW: f32 = 200.0; // half of the widest centred row
-                let left_w = (win_cx - HALF_ROW - 12.0 - full.left()).clamp(0.0, 300.0);
-                let right_w = (full.right() - win_cx - HALF_ROW - 12.0).clamp(0.0, 360.0);
-                let cw = ((win_cx - full.left() - left_w - 12.0) * 2.0)
-                    .min((full.right() - right_w - 12.0 - win_cx) * 2.0)
+                let left_w = (win_cx - HALF_ROW - 16.0 - full.left()).clamp(0.0, 440.0);
+                let right_w = (full.right() - win_cx - HALF_ROW - 16.0).clamp(0.0, 470.0);
+                let cw = ((win_cx - full.left() - left_w - 16.0) * 2.0)
+                    .min((full.right() - right_w - 16.0 - win_cx) * 2.0)
                     .clamp(230.0, 480.0);
                 let left_rect = Rect::from_min_max(full.left_top(), Pos2::new(full.left() + left_w, full.bottom()));
                 let right_rect = Rect::from_min_max(Pos2::new(full.right() - right_w, full.top()), full.right_bottom());
                 let center_rect = Rect::from_min_size(Pos2::new(win_cx - cw / 2.0, full.top()), Vec2::new(cw, full.height()));
+                let row_h = full.height();
+                let mut want_now = false;
 
-                // ---- left: artwork, track info and a like heart ----
+                // ---- left: artwork, title / artist and the like heart ----
                 ui.allocate_new_ui(UiBuilder::new().max_rect(left_rect), |ui| {
                     ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                        if left_w < 150.0 {
-                            // No room beside the transport on narrow windows.
-                        } else if let Some(t) = &cur {
-                            let (r, rr) = ui.allocate_exact_size(Vec2::new(56.0, 56.0), Sense::click());
-                            thumb(ui, &t.id, r, 10.0);
-                            if rr.clicked() {
-                                self.view = View::Now;
-                            }
-                            ui.add_space(10.0);
-                            ui.vertical(|ui| {
-                                // Clicking the track info opens the Now Playing page
-                                if ui.add(egui::Label::new(RichText::new(&t.title).size(14.5).strong().color(th.text)).wrap_mode(egui::TextWrapMode::Truncate).sense(Sense::click())).clicked() {
-                                    self.view = View::Now;
-                                    self.label = "Now playing".into();
-                                    self.status.clear();
-                                    self.back.clear();
-                                }
-                                if ui.add(egui::Label::new(RichText::new(&t.artist).size(12.5).color(th.dim)).wrap_mode(egui::TextWrapMode::Truncate).sense(Sense::click())).clicked() {
-                                    self.view = View::Now;
-                                    self.label = "Now playing".into();
-                                    self.status.clear();
-                                    self.back.clear();
-                                }
-                            });
-                            // like / unlike
-                            if t.local.is_empty() {
-                                ui.add_space(8.0);
-                                let liked = self.liked_ids.contains(&t.id);
-                                if icon_btn(ui, th, Icon::Heart, 22.0, false, liked).clicked() {
-                                    self.toggle_like(t);
-                                }
-                            }
-                        } else {
+                        ui.spacing_mut().item_spacing.x = 12.0;
+                        let Some(t) = &cur else {
                             ui.label(RichText::new("Nothing playing").size(13.0).color(th.dim));
+                            return;
+                        };
+                        let show_art = left_w >= 200.0;
+                        let show_heart = left_w >= 200.0 && t.local.is_empty();
+                        let art_s = 60.0_f32;
+                        let info_w = (left_w
+                            - if show_art { art_s + 12.0 } else { 0.0 }
+                            - if show_heart { 44.0 } else { 0.0 })
+                        .clamp(40.0, 320.0);
+                        if show_art {
+                            let (r, rr) = ui.allocate_exact_size(Vec2::splat(art_s), Sense::click());
+                            let k = anim_bool(ui, rr.id.with("h"), rr.hovered());
+                            thumb(ui, &t.id, r, 16.0);
+                            if k > 0.01 {
+                                let p = ui.painter();
+                                p.rect_filled(r, 16.0, Color32::from_black_alpha((80.0 * k) as u8));
+                                p.text(r.center(), Align2::CENTER_CENTER, ic::PLAY, icon_font(24.0), Color32::from_white_alpha((255.0 * k) as u8));
+                            }
+                            if rr.clicked() {
+                                want_now = true;
+                            } else if rr.hovered() {
+                                ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                            }
+                        }
+                        ui.allocate_ui_with_layout(Vec2::new(info_w, 48.0), Layout::top_down(Align::Min), |ui| {
+                            ui.spacing_mut().item_spacing.y = 2.0;
+                            // Long titles scroll like a marquee instead of truncating.
+                            let tf = medium_id(15.0);
+                            let title_w = ui.fonts(|f| f.layout_no_wrap(t.title.clone(), tf.clone(), Color32::WHITE).rect.width());
+                            let scroll = title_w > info_w - 2.0;
+                            let (tr, tresp) = ui.allocate_exact_size(Vec2::new(info_w, 19.0), Sense::click());
+                            let p = ui.painter().with_clip_rect(tr);
+                            if scroll {
+                                let gap = 40.0;
+                                let time = ui.input(|i| i.time) as f32;
+                                let off = (time * 32.0) % (title_w + gap);
+                                p.text(Pos2::new(tr.left() - off, tr.center().y), Align2::LEFT_CENTER, &t.title, tf.clone(), th.text);
+                                p.text(Pos2::new(tr.left() - off + title_w + gap, tr.center().y), Align2::LEFT_CENTER, &t.title, tf, th.text);
+                            } else {
+                                p.text(Pos2::new(tr.left(), tr.center().y), Align2::LEFT_CENTER, &t.title, tf, th.text);
+                            }
+                            if tresp.on_hover_text(&t.title).clicked() {
+                                want_now = true;
+                            }
+                            if ui
+                                .add(egui::Label::new(RichText::new(&t.artist).font(FontId::proportional(12.5)).color(th.dim)).wrap_mode(egui::TextWrapMode::Truncate).sense(Sense::click()))
+                                .clicked()
+                            {
+                                want_now = true;
+                            }
+                        });
+                        if show_heart {
+                            let liked = self.liked_ids.contains(&t.id);
+                            if icon_btn(ui, th, Icon::Heart, 36.0, false, liked).on_hover_text(if liked { "Unlike" } else { "Like" }).clicked() {
+                                self.toggle_like(t);
+                            }
                         }
                     });
                 });
 
-                // ---- centre: transport controls above the seek bar, centred on
-                // the app window. egui lays row widgets out sequentially, so each
-                // row gets an exact-size child that the parent centres for us.
+                // ---- centre: transport controls above the seek bar ----
                 ui.allocate_new_ui(UiBuilder::new().max_rect(center_rect), |ui| {
-                    ui.with_layout(Layout::top_down(Align::Center).with_main_align(Align::Min), |ui| {
-                        ui.add_space(2.0);
-                        ui.allocate_ui_with_layout(Vec2::new(230.0, 42.0), Layout::left_to_right(Align::Center), |ui| {
-                            ui.spacing_mut().item_spacing.x = 18.0;
-                            if icon_btn(ui, th, Icon::Shuffle, 28.0, false, self.snap.shuffle).clicked() {
+                    ui.with_layout(Layout::top_down(Align::Center), |ui| {
+                        let block_h = 48.0 + 6.0 + 22.0;
+                        ui.add_space(((row_h - block_h) * 0.5).max(0.0));
+                        ui.allocate_ui_with_layout(Vec2::new(244.0, 48.0), Layout::left_to_right(Align::Center), |ui| {
+                            ui.spacing_mut().item_spacing.x = 14.0;
+                            if icon_btn(ui, th, Icon::Shuffle, 34.0, false, self.snap.shuffle).on_hover_text("Shuffle").clicked() {
                                 let on = !self.snap.shuffle;
                                 self.cfg.shuffle = on;
                                 self.cfg.save();
                                 let _ = self.cmd.send(Cmd::Shuffle(on));
                             }
-                            if icon_btn(ui, th, Icon::Prev, 30.0, false, false).clicked() {
+                            if icon_btn(ui, th, Icon::Prev, 36.0, false, false).on_hover_text("Previous").clicked() {
                                 let _ = self.cmd.send(Cmd::Prev);
                             }
                             let ic = if self.snap.paused || !self.snap.playing { Icon::Play } else { Icon::Pause };
-                            if icon_btn(ui, th, ic, 42.0, true, false).clicked() {
+                            if icon_btn(ui, th, ic, 48.0, true, false).clicked() {
                                 let _ = self.cmd.send(Cmd::Toggle);
                             }
-                            if icon_btn(ui, th, Icon::Next, 30.0, false, false).clicked() {
+                            if icon_btn(ui, th, Icon::Next, 36.0, false, false).on_hover_text("Next").clicked() {
                                 let _ = self.cmd.send(Cmd::Next);
                             }
-                            let rr = icon_btn(ui, th, Icon::Repeat, 28.0, false, self.snap.repeat != Repeat::Off);
-                            if rr.clicked() {
+                            let rep = if matches!(self.snap.repeat, Repeat::One) { Icon::RepeatOne } else { Icon::Repeat };
+                            if icon_btn(ui, th, rep, 34.0, false, self.snap.repeat != Repeat::Off).on_hover_text("Repeat").clicked() {
                                 let r = match self.snap.repeat {
                                     Repeat::Off => Repeat::All,
                                     Repeat::All => Repeat::One,
@@ -2241,31 +2610,24 @@ impl Rustym {
                                 self.cfg.save();
                                 let _ = self.cmd.send(Cmd::SetRepeat(r));
                             }
-                            // "repeat one" badge in the middle of the loop
-                            if matches!(self.snap.repeat, Repeat::One) {
-                                let bc = rr.rect.center();
-                                let p1 = ui.painter();
-                                p1.circle_filled(bc, 6.0, th.panel);
-                                p1.text(bc, Align2::CENTER_CENTER, "1", FontId::monospace(9.0), th.accent);
-                            }
                         });
                         ui.add_space(6.0);
                         let dur = self.snap.dur;
                         let frac = self.drag.unwrap_or(if dur > 0.0 { (self.snap.pos / dur) as f32 } else { 0.0 });
                         let t1 = fmt_time(frac as f64 * dur);
                         let t2 = fmt_time(dur);
-                        let mono = FontId::monospace(11.5);
+                        let tf = FontId::proportional(11.5);
                         let (w1, w2) = ui.ctx().fonts(|f| {
                             (
-                                f.layout_no_wrap(t1.clone(), mono.clone(), Color32::WHITE).rect.width(),
-                                f.layout_no_wrap(t2.clone(), mono.clone(), Color32::WHITE).rect.width(),
+                                f.layout_no_wrap(t1.clone(), tf.clone(), Color32::WHITE).rect.width(),
+                                f.layout_no_wrap(t2.clone(), tf.clone(), Color32::WHITE).rect.width(),
                             )
                         });
-                        let bar_w = (cw * 0.66).max(120.0);
-                        let row_w = w1 + w2 + bar_w + 20.0;
-                        ui.allocate_ui_with_layout(Vec2::new(row_w, 18.0), Layout::left_to_right(Align::Center), |ui| {
-                            ui.spacing_mut().item_spacing.x = 10.0;
-                            ui.label(RichText::new(&t1).size(11.5).color(th.dim).font(mono.clone()));
+                        let bar_w = (cw * 0.72).max(140.0);
+                        let row_w = w1 + w2 + bar_w + 24.0;
+                        ui.allocate_ui_with_layout(Vec2::new(row_w, 22.0), Layout::left_to_right(Align::Center), |ui| {
+                            ui.spacing_mut().item_spacing.x = 12.0;
+                            ui.label(RichText::new(&t1).size(11.5).color(th.dim).font(tf.clone()));
                             let resp = bar(ui, th, frac, bar_w);
                             if resp.dragged() || resp.clicked() {
                                 if let Some(p) = resp.interact_pointer_pos() {
@@ -2279,61 +2641,41 @@ impl Rustym {
                                     }
                                 }
                             }
-                            ui.label(RichText::new(&t2).size(11.5).color(th.dim).font(mono));
+                            ui.label(RichText::new(&t2).size(11.5).color(th.dim).font(tf));
                         });
                     });
                 });
 
-                // ---- right: mode toggles above the volume slider ----
+                // ---- right: sound chips above the volume slider ----
                 ui.allocate_new_ui(UiBuilder::new().max_rect(right_rect), |ui| {
-                    ui.with_layout(Layout::top_down(Align::Max).with_main_align(Align::Min), |ui| {
+                    ui.with_layout(Layout::top_down(Align::Max), |ui| {
                         let cur_id = cur.as_ref().map(|c| c.id.clone()).unwrap_or_default();
                         let lyrics_shown = !cur_id.is_empty() && self.lyrics_enabled;
                         let bass_on = self.cfg.fx.eq_on && self.cfg.fx.eq == BASS_EQ;
                         let mut fx = self.cfg.fx.clone();
-                        let narrow = right_w < 340.0;
-                        let tight = right_w < 240.0; // no room for the volume slider
-                        if narrow {
-                            // Two compact rows so nothing overlaps the transport.
-                            ui.add_space(4.0);
-                            ui.allocate_ui_with_layout(Vec2::new(right_w, 26.0), Layout::right_to_left(Align::Center), |ui| {
-                                if self.pill(ui, "Sound", self.fx_open || self.snap.sleep_left.is_some() || self.snap.sleep_eot).clicked() {
-                                    self.fx_open = !self.fx_open;
+                        let narrow = right_w < 295.0;
+                        let tight = right_w < 230.0; // no room for the volume slider
+                        let row2_h = if narrow { 28.0 } else { 24.0 };
+                        let block_h = 28.0 + 8.0 + row2_h;
+                        ui.add_space(((row_h - block_h) * 0.5).max(0.0));
+                        ui.allocate_ui_with_layout(Vec2::new(right_w, 28.0), Layout::right_to_left(Align::Center), |ui| {
+                            ui.spacing_mut().item_spacing.x = 6.0;
+                            if chip(ui, th, ic::TUNE, "Sound", self.fx_open || self.snap.sleep_left.is_some() || self.snap.sleep_eot).clicked() {
+                                self.fx_open = !self.fx_open;
+                            }
+                            if chip(ui, th, ic::QUEUE, "Queue", self.show_queue).clicked() {
+                                self.show_queue = !self.show_queue;
+                            }
+                            if chip(ui, th, ic::LYRICS, "Lyrics", lyrics_shown).clicked() {
+                                self.lyrics_enabled = !self.lyrics_enabled;
+                                self.cfg.auto_show_lyrics = self.lyrics_enabled;
+                                self.cfg.save();
+                                if self.lyrics_enabled && self.view != View::Now {
+                                    self.go(ui.ctx(), View::Now);
                                 }
-                                if self.pill(ui, "Queue", self.show_queue).clicked() {
-                                    self.show_queue = !self.show_queue;
-                                }
-                                if self.pill(ui, "Lyrics", lyrics_shown).clicked() {
-                                    self.lyrics_enabled = !self.lyrics_enabled;
-                                    self.cfg.auto_show_lyrics = self.lyrics_enabled;
-                                    self.cfg.save();
-                                    if self.lyrics_enabled && self.view != View::Now {
-                                        self.go(ui.ctx(), View::Now);
-                                    }
-                                }
-                            });
-                            ui.add_space(6.0);
-                            ui.allocate_ui_with_layout(Vec2::new(right_w, 26.0), Layout::right_to_left(Align::Center), |ui| {
-                                if !tight {
-                                    let resp = bar(ui, th, self.cfg.volume / 100.0, (right_w * 0.38).max(70.0));
-                                    if resp.dragged() || resp.clicked() {
-                                        if let Some(p) = resp.interact_pointer_pos() {
-                                            let f = ((p.x - resp.rect.left()) / resp.rect.width()).clamp(0.0, 1.0);
-                                            self.cfg.volume = f * 100.0;
-                                            let _ = self.cmd.send(Cmd::Volume(self.cfg.volume));
-                                        }
-                                    }
-                                    if resp.drag_stopped() || resp.clicked() {
-                                        self.cfg.save();
-                                    }
-                                    ui.add_space(8.0);
-                                    ui.label(RichText::new("Vol").size(11.5).color(th.dim));
-                                    ui.add_space(8.0);
-                                }
-                                if self.pill(ui, "8D", self.cfg.fx.eight_d).clicked() {
-                                    fx.eight_d = !fx.eight_d;
-                                }
-                                if self.pill(ui, "Bass", bass_on).clicked() {
+                            }
+                            if !narrow {
+                                if chip(ui, th, ic::EQ, "Bass", bass_on).clicked() {
                                     if bass_on {
                                         fx.eq_on = false;
                                         fx.eq = [0.0; 10];
@@ -2342,30 +2684,21 @@ impl Rustym {
                                         fx.eq = BASS_EQ;
                                     }
                                 }
-                                if fx != self.cfg.fx {
-                                    self.cfg.fx = fx.clone();
-                                    let _ = self.cmd.send(Cmd::SetFx(fx));
-                                    self.cfg.save();
+                                if chip(ui, th, ic::HEADPHONES, "8D", self.cfg.fx.eight_d).clicked() {
+                                    fx.eight_d = !fx.eight_d;
                                 }
-                            });
-                        } else {
-                            ui.add_space(6.0);
-                            ui.allocate_ui_with_layout(Vec2::new(right_w, 26.0), Layout::right_to_left(Align::Center), |ui| {
-                                if self.pill(ui, "Sound", self.fx_open || self.snap.sleep_left.is_some() || self.snap.sleep_eot).clicked() {
-                                    self.fx_open = !self.fx_open;
+                            }
+                        });
+                        ui.add_space(8.0);
+                        ui.allocate_ui_with_layout(Vec2::new(right_w, row2_h), Layout::right_to_left(Align::Center), |ui| {
+                            ui.spacing_mut().item_spacing.x = 8.0;
+                            if narrow {
+                                // Chips are now short text pills (34 px), so they fit
+                                // above the volume slider on this row.
+                                if chip(ui, th, "", "8D", self.cfg.fx.eight_d).clicked() {
+                                    fx.eight_d = !fx.eight_d;
                                 }
-                                if self.pill(ui, "Queue", self.show_queue).clicked() {
-                                    self.show_queue = !self.show_queue;
-                                }
-                                if self.pill(ui, "Lyrics", lyrics_shown).clicked() {
-                                    self.lyrics_enabled = !self.lyrics_enabled;
-                                    self.cfg.auto_show_lyrics = self.lyrics_enabled;
-                                    self.cfg.save();
-                                    if self.lyrics_enabled && self.view != View::Now {
-                                        self.go(ui.ctx(), View::Now);
-                                    }
-                                }
-                                if self.pill(ui, "Bass", bass_on).clicked() {
+                                if chip(ui, th, ic::EQ, "Bass", bass_on).clicked() {
                                     if bass_on {
                                         fx.eq_on = false;
                                         fx.eq = [0.0; 10];
@@ -2374,18 +2707,9 @@ impl Rustym {
                                         fx.eq = BASS_EQ;
                                     }
                                 }
-                                if self.pill(ui, "8D", self.cfg.fx.eight_d).clicked() {
-                                    fx.eight_d = !fx.eight_d;
-                                }
-                                if fx != self.cfg.fx {
-                                    self.cfg.fx = fx.clone();
-                                    let _ = self.cmd.send(Cmd::SetFx(fx));
-                                    self.cfg.save();
-                                }
-                            });
-                            ui.add_space(8.0);
-                            ui.allocate_ui_with_layout(Vec2::new(right_w, 18.0), Layout::right_to_left(Align::Center), |ui| {
-                                let resp = bar(ui, th, self.cfg.volume / 100.0, 120.0);
+                            }
+                            if !tight {
+                                let resp = bar(ui, th, self.cfg.volume / 100.0, (right_w * 0.30).clamp(90.0, 150.0));
                                 if resp.dragged() || resp.clicked() {
                                     if let Some(p) = resp.interact_pointer_pos() {
                                         let f = ((p.x - resp.rect.left()) / resp.rect.width()).clamp(0.0, 1.0);
@@ -2396,19 +2720,30 @@ impl Rustym {
                                 if resp.drag_stopped() || resp.clicked() {
                                     self.cfg.save();
                                 }
-                                ui.add_space(10.0);
-                                ui.label(RichText::new("Vol").size(11.5).color(th.dim));
-                            });
+                                let (icr, _) = ui.allocate_exact_size(Vec2::new(22.0, 22.0), Sense::hover());
+                                ui.painter().text(icr.center(), Align2::CENTER_CENTER, ic::VOLUME, icon_font(18.0), th.dim);
+                            }
+                        });
+                        if fx != self.cfg.fx {
+                            self.cfg.fx = fx.clone();
+                            let _ = self.cmd.send(Cmd::SetFx(fx));
+                            self.cfg.save();
                         }
                     });
                 });
+                if want_now {
+                    self.view = View::Now;
+                    self.label = "Now playing".into();
+                    self.status.clear();
+                    self.back.clear();
+                }
             });
     }
 
     fn header(&mut self, ui: &mut egui::Ui) {
         let th = self.theme;
         ui.horizontal(|ui| {
-            ui.label(RichText::new(&self.label).font(serif_id(25.0)).color(th.text));
+            ui.label(RichText::new(&self.label).font(serif_id(28.0)).color(th.text));
             if self.loading {
                 ui.add_space(8.0);
                 spin(ui, th);
@@ -2416,8 +2751,14 @@ impl Rustym {
         });
         let msg = if !self.status.is_empty() { self.status.clone() } else { self.snap.error.clone() };
         if !msg.is_empty() {
-            ui.add_space(6.0);
-            ui.label(RichText::new(msg).color(th.accent));
+            ui.add_space(8.0);
+            egui::Frame::none()
+                .fill(th.accent.gamma_multiply(0.14))
+                .rounding(16.0)
+                .inner_margin(Margin::symmetric(14.0, 10.0))
+                .show(ui, |ui| {
+                    ui.label(icon_text(ic::ERROR, &msg, 13.0, th.accent));
+                });
         }
         ui.add_space(10.0);
     }
@@ -2425,9 +2766,14 @@ impl Rustym {
     fn empty(&self, ui: &mut egui::Ui, big: &str, small: &str) {
         let th = self.theme;
         ui.vertical_centered(|ui| {
-            ui.add_space(110.0);
-            ui.label(RichText::new(big).size(18.0).color(th.dim));
-            ui.label(RichText::new(small).size(13.0).color(th.dim));
+            ui.add_space(96.0);
+            let (r, _) = ui.allocate_exact_size(Vec2::splat(76.0), Sense::hover());
+            let p = ui.painter();
+            p.circle_filled(r.center(), 38.0, th.accent.gamma_multiply(0.14));
+            p.text(r.center(), Align2::CENTER_CENTER, ic::NOTE, icon_font(34.0), th.accent);
+            ui.add_space(12.0);
+            ui.label(RichText::new(big).font(bold_id(20.0)).color(th.text));
+            ui.label(RichText::new(small).size(13.5).color(th.dim));
         });
     }
 
@@ -2446,44 +2792,48 @@ impl Rustym {
             _ => self.greeting.clone(),
         };
         egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-            // ---- hero ----
-            let hero_h = 176.0;
+            // ---- Material You hero banner ----
+            let hero_h = 196.0;
             let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), hero_h), Sense::hover());
-            rounded_gradient(ui.painter(), rect, 22.0, th.accent, lerp_col(th.accent, th.bg, 0.8));
+            rounded_gradient(ui.painter(), rect, 28.0, th.accent, lerp_col(th.accent, th.bg, 0.58));
             let p = ui.painter();
-            p.circle_filled(Pos2::new(rect.right() - 110.0, rect.center().y), 120.0, Color32::from_white_alpha(14));
-            p.circle_stroke(Pos2::new(rect.right() - 110.0, rect.center().y), 150.0, Stroke::new(1.5_f32, Color32::from_white_alpha(22)));
-            p.circle_filled(Pos2::new(rect.right() - 60.0, rect.top() + 40.0), 22.0, Color32::from_white_alpha(18));
-            p.text(
-                Pos2::new(rect.left() + 32.0, rect.top() + 44.0),
-                Align2::LEFT_CENTER,
-                &greet,
-                FontId::proportional(34.0),
-                Color32::WHITE,
-            );
-            p.text(
-                Pos2::new(rect.left() + 32.0, rect.top() + 80.0),
-                Align2::LEFT_CENTER,
-                "Ad-free music, exactly the way you like it.",
-                FontId::proportional(15.0),
-                Color32::from_white_alpha(215),
-            );
-            let b1 = Rect::from_min_size(Pos2::new(rect.left() + 32.0, rect.bottom() - 62.0), Vec2::new(150.0, 40.0));
-            let play_btn = egui::Button::new(RichText::new("Play trending").strong().size(15.0).color(Color32::BLACK))
-                .fill(Color32::WHITE)
-                .rounding(20.0);
-            if ui.put(b1, play_btn).clicked() && !self.trending.is_empty() {
-                play = Some((self.trending.clone(), 0));
-            }
-            if !self.cfg.signed_in && !self.login_waiting {
-                let b2 = Rect::from_min_size(Pos2::new(b1.right() + 12.0, b1.top()), Vec2::new(190.0, 40.0));
-                let btn = egui::Button::new(RichText::new("Sign in with Google").strong().size(15.0).color(Color32::WHITE))
-                    .fill(Color32::from_white_alpha(38))
-                    .rounding(20.0);
-                if ui.put(b2, btn).clicked() {
-                    login = true;
-                }
-            }
+            let drift = (time * 0.5).sin() * 10.0;
+            let drift2 = (time * 0.4 + 1.4).cos() * 8.0;
+            p.circle_filled(Pos2::new(rect.right() - 120.0 + drift, rect.center().y), 118.0, Color32::from_white_alpha(22));
+            p.circle_stroke(Pos2::new(rect.right() - 120.0 + drift, rect.center().y), 150.0, Stroke::new(1.5_f32, Color32::from_white_alpha(34)));
+            p.circle_filled(Pos2::new(rect.right() - 58.0 - drift2, rect.top() + 44.0), 22.0, Color32::from_white_alpha(28));
+            p.circle_filled(Pos2::new(rect.right() - 228.0 + drift2, rect.bottom() - 26.0), 11.0, Color32::from_white_alpha(28));
+            let inner = rect.shrink2(Vec2::new(32.0, 24.0));
+            ui.allocate_new_ui(UiBuilder::new().max_rect(inner), |ui| {
+                ui.set_width((inner.width() - 230.0).max(300.0));
+                ui.spacing_mut().item_spacing.y = 4.0;
+                ui.with_layout(Layout::top_down(Align::LEFT), |ui| {
+                    ui.label(RichText::new("WELCOME BACK").font(bold_id(11.0)).color(Color32::from_white_alpha(190)));
+                    ui.label(RichText::new(&greet).font(bold_id(34.0)).color(Color32::WHITE));
+                    ui.label(RichText::new("Ad-free music, exactly the way you like it.").size(14.0).color(Color32::from_white_alpha(225)));
+                    ui.add_space(12.0);
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 10.0;
+                        let play_btn = egui::Button::new(icon_text(ic::PLAY, "Play trending", 14.5, Color32::from_rgb(24, 18, 22)))
+                            .fill(Color32::WHITE)
+                            .rounding(22.0)
+                            .min_size(Vec2::new(168.0, 44.0));
+                        if ui.add(play_btn).clicked() && !self.trending.is_empty() {
+                            play = Some((self.trending.clone(), 0));
+                        }
+                        if !self.cfg.signed_in && !self.login_waiting {
+                            let btn = egui::Button::new(icon_text(ic::LOGIN, "Sign in with Google", 14.5, Color32::WHITE))
+                                .fill(Color32::from_white_alpha(34))
+                                .stroke(Stroke::new(1.0_f32, Color32::from_white_alpha(80)))
+                                .rounding(22.0)
+                                .min_size(Vec2::new(200.0, 44.0));
+                            if ui.add(btn).clicked() {
+                                login = true;
+                            }
+                        }
+                    });
+                });
+            });
 
             // ---- YouTube Music home shelves ----
             for (si, shelf) in self.shelves.iter().enumerate().take(8) {
@@ -2492,7 +2842,7 @@ impl Rustym {
                     section(ui, th, &shelf.title, "Song suggestions");
                     ui.push_id(("shelf-songs", si), |ui| {
                         ui.horizontal(|ui| {
-                            if ui.add(pages::play_pill(th, "▶  Play all")).clicked() {
+                            if ui.add(pages::play_pill(th, "Play all")).clicked() {
                                 play = Some((shelf.tracks.clone(), 0));
                             }
                             ui.label(RichText::new(format!("{} songs", shelf.tracks.len())).size(12.0).color(th.dim));
@@ -2649,21 +2999,22 @@ impl Rustym {
         let (c1, c2) = PAL[i % PAL.len()];
         let mut back = false;
         let mut play = false;
-        if ui.button("‹ Back").clicked() {
+        if back_button(ui, th).clicked() {
             back = true;
         }
         ui.add_space(6.0);
-        let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 130.0), Sense::hover());
-        rounded_gradient(ui.painter(), rect, 20.0, c1, c2);
+        let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 144.0), Sense::hover());
+        rounded_gradient(ui.painter(), rect, 28.0, c1, c2);
         let p = ui.painter();
-        p.circle_filled(Pos2::new(rect.right() - 90.0, rect.center().y), 90.0, Color32::from_white_alpha(16));
+        p.circle_filled(Pos2::new(rect.right() - 90.0, rect.center().y), 96.0, Color32::from_white_alpha(16));
+        p.circle_stroke(Pos2::new(rect.right() - 90.0, rect.center().y), 124.0, Stroke::new(1.5_f32, Color32::from_white_alpha(26)));
         let clip = p.with_clip_rect(rect.shrink(4.0));
-        clip.text(Pos2::new(rect.left() + 28.0, rect.top() + 38.0), Align2::LEFT_CENTER, &r.title, FontId::proportional(30.0), Color32::WHITE);
-        clip.text(Pos2::new(rect.left() + 28.0, rect.top() + 70.0), Align2::LEFT_CENTER, "YouTube playlist", FontId::proportional(14.0), Color32::from_white_alpha(215));
-        let b = Rect::from_min_size(Pos2::new(rect.left() + 28.0, rect.bottom() - 48.0), Vec2::new(130.0, 36.0));
-        let btn = egui::Button::new(RichText::new("Play all").strong().size(15.0).color(Color32::BLACK))
+        clip.text(Pos2::new(rect.left() + 30.0, rect.top() + 42.0), Align2::LEFT_CENTER, &r.title, FontId::proportional(32.0), Color32::WHITE);
+        clip.text(Pos2::new(rect.left() + 30.0, rect.top() + 76.0), Align2::LEFT_CENTER, "YouTube playlist", FontId::proportional(14.0), Color32::from_white_alpha(215));
+        let b = Rect::from_min_size(Pos2::new(rect.left() + 30.0, rect.bottom() - 54.0), Vec2::new(150.0, 40.0));
+        let btn = egui::Button::new(icon_text(ic::PLAY, "Play all", 14.5, Color32::BLACK))
             .fill(Color32::WHITE)
-            .rounding(18.0);
+            .rounding(20.0);
         if ui.put(b, btn).clicked() {
             play = true;
         }
@@ -2700,21 +3051,21 @@ impl Rustym {
         let m = &MIXES[i];
         let mut back = false;
         let mut play = false;
-        if ui.button("‹ Back").clicked() {
+        if back_button(ui, th).clicked() {
             back = true;
         }
         ui.add_space(6.0);
-        let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 150.0), Sense::hover());
-        rounded_gradient(ui.painter(), rect, 20.0, m.c1, m.c2);
+        let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 160.0), Sense::hover());
+        rounded_gradient(ui.painter(), rect, 28.0, m.c1, m.c2);
         let p = ui.painter();
-        p.circle_filled(Pos2::new(rect.right() - 90.0, rect.center().y), 100.0, Color32::from_white_alpha(16));
-        p.circle_stroke(Pos2::new(rect.right() - 90.0, rect.center().y), 128.0, Stroke::new(1.5_f32, Color32::from_white_alpha(24)));
-        p.text(Pos2::new(rect.left() + 28.0, rect.top() + 40.0), Align2::LEFT_CENTER, m.title, FontId::proportional(34.0), Color32::WHITE);
-        p.text(Pos2::new(rect.left() + 28.0, rect.top() + 74.0), Align2::LEFT_CENTER, m.sub, FontId::proportional(15.0), Color32::from_white_alpha(215));
-        let b = Rect::from_min_size(Pos2::new(rect.left() + 28.0, rect.bottom() - 54.0), Vec2::new(130.0, 38.0));
-        let btn = egui::Button::new(RichText::new("Play all").strong().size(15.0).color(Color32::BLACK))
+        p.circle_filled(Pos2::new(rect.right() - 90.0, rect.center().y), 102.0, Color32::from_white_alpha(16));
+        p.circle_stroke(Pos2::new(rect.right() - 90.0, rect.center().y), 132.0, Stroke::new(1.5_f32, Color32::from_white_alpha(26)));
+        p.text(Pos2::new(rect.left() + 30.0, rect.top() + 46.0), Align2::LEFT_CENTER, m.title, FontId::proportional(36.0), Color32::WHITE);
+        p.text(Pos2::new(rect.left() + 30.0, rect.top() + 84.0), Align2::LEFT_CENTER, m.sub, FontId::proportional(15.0), Color32::from_white_alpha(220));
+        let b = Rect::from_min_size(Pos2::new(rect.left() + 30.0, rect.bottom() - 58.0), Vec2::new(150.0, 42.0));
+        let btn = egui::Button::new(icon_text(ic::PLAY, "Play all", 14.5, Color32::BLACK))
             .fill(Color32::WHITE)
-            .rounding(19.0);
+            .rounding(21.0);
         if ui.put(b, btn).clicked() {
             play = true;
         }
@@ -2750,20 +3101,20 @@ impl Rustym {
         if !self.cfg.signed_in {
             ui.vertical_centered(|ui| {
                 ui.add_space(110.0);
-                ui.label(RichText::new("Sign in to see your liked songs").size(22.0).strong().color(th.text));
+                ui.label(RichText::new("Sign in to see your liked songs").font(bold_id(22.0)).color(th.text));
                 ui.add_space(6.0);
                 ui.label(RichText::new("Rustym opens its own Google sign-in window and detects it automatically.").color(th.dim));
                 ui.add_space(18.0);
                 if self.login_waiting {
                     spin(ui, th);
                     ui.label(RichText::new("Waiting for you to finish signing in…").color(th.dim));
-                    if ui.button("Cancel").clicked() {
+                    if chip(ui, th, ic::CLOSE, "Cancel", false).clicked() {
                         self.cancel_login();
                     }
                     if !self.login_msg.is_empty() {
                         ui.label(RichText::new(&self.login_msg).size(12.0).color(th.dim));
                     }
-                } else if ui.add_sized([220.0, 42.0], accent_button(th, "Sign in with Google")).clicked() {
+                } else if ui.add_sized([244.0, 46.0], m3_filled(th, ic::LOGIN, "Sign in with Google")).clicked() {
                     self.start_login(ctx);
                 }
                 if !self.login_msg.is_empty() {
@@ -2791,7 +3142,7 @@ impl Rustym {
             p.circle_filled(r.right_top() - Vec2::new(20.0, 20.0), 120.0, th.accent.gamma_multiply(0.05));
             ui.horizontal(|ui| {
                 ui.vertical(|ui| {
-                    ui.label(RichText::new("Your liked songs").font(serif_id(26.0)).color(th.text));
+                    ui.label(RichText::new("Your liked songs").font(serif_id(28.0)).color(th.text));
                     ui.label(
                         RichText::new(format!("{} songs · synced from YouTube Music", self.tracks.len()))
                             .size(12.5)
@@ -2799,11 +3150,11 @@ impl Rustym {
                     );
                 });
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if self.pill(ui, "⤮  Shuffle all", false).clicked() {
+                    if chip(ui, th, ic::SHUFFLE, "Shuffle all", false).clicked() {
                         let _ = self.cmd.send(Cmd::Shuffle(true));
                         let _ = self.cmd.send(Cmd::Play(self.tracks.clone(), 0));
                     }
-                    if ui.add(pages::play_pill(th, "▶  Play all")).clicked() {
+                    if ui.add(pages::play_pill(th, "Play all")).clicked() {
                         let _ = self.cmd.send(Cmd::Play(self.tracks.clone(), 0));
                     }
                 });
@@ -2817,7 +3168,7 @@ impl Rustym {
 
     fn page_playlists(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         let th = self.theme;
-        ui.label(RichText::new("Playlists").size(24.0).strong().color(th.text));
+        ui.label(RichText::new("Playlists").font(bold_id(24.0)).color(th.text));
         ui.add_space(12.0);
         let mut create = false;
         ui.horizontal(|ui| {
@@ -2832,7 +3183,7 @@ impl Rustym {
                     );
                 });
             });
-            if ui.add_sized([120.0, 44.0], accent_button(th, "Create")).clicked() {
+            if ui.add_sized([132.0, 44.0], m3_filled(th, ic::ADD, "Create")).clicked() {
                 create = true;
             }
         });
@@ -2854,7 +3205,7 @@ impl Rustym {
                     );
                 });
             });
-            if ui.add_sized([120.0, 44.0], accent_button(th, "Import")).clicked() {
+            if ui.add_sized([144.0, 44.0], m3_tonal(th, ic::LIBRARY_ADD, "Import")).clicked() {
                 if self.spotify_url.trim().is_empty() {
                     self.toast = Some(("Paste a Spotify playlist link first".into(), Instant::now()));
                 } else {
@@ -2880,10 +3231,10 @@ impl Rustym {
         egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
             if self.cfg.signed_in {
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new("From YouTube").size(18.0).strong().color(th.text));
+                    ui.label(RichText::new("From YouTube").font(bold_id(18.0)).color(th.text));
                     if self.remote_loading {
                         spin(ui, th);
-                    } else if ui.small_button("Refresh").clicked() {
+                    } else if glyph_btn(ui, th, ic::REFRESH, 34.0, false).on_hover_text("Refresh").clicked() {
                         refresh = true;
                     }
                 });
@@ -2904,31 +3255,41 @@ impl Rustym {
                     });
                 }
                 ui.add_space(14.0);
-                ui.label(RichText::new("On this device").size(18.0).strong().color(th.text));
+                ui.label(RichText::new("On this device").font(bold_id(18.0)).color(th.text));
                 ui.add_space(8.0);
             }
             if self.cfg.playlists.is_empty() {
                 ui.label(RichText::new("No local playlists yet. Create one above, then use the + button on any song.").size(12.5).color(th.dim));
             }
+            ui.spacing_mut().item_spacing.y = 8.0;
             for (i, p) in self.cfg.playlists.iter().enumerate() {
-                let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 68.0), Sense::click());
-                let pt = ui.painter();
-                pt.rect_filled(rect, 12.0, if resp.hovered() { th.card2 } else { th.card });
-                let art = Rect::from_min_size(rect.min + Vec2::new(10.0, 10.0), Vec2::splat(48.0));
-                vgradient(&pt.with_clip_rect(art), art, th.accent, th.accent.gamma_multiply(0.35));
-                pt.text(art.center(), Align2::CENTER_CENTER, p.name.chars().next().unwrap_or('♪').to_uppercase().to_string(),
-                        FontId::proportional(22.0), Color32::WHITE);
+                let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 72.0), Sense::click());
+                let k = anim_bool(ui, resp.id.with("h"), resp.hovered());
+                let press = anim_bool(ui, resp.id.with("p"), resp.is_pointer_button_down_on());
+                let pt = ui.painter().clone();
+                if k > 0.01 {
+                    soft_shadow(&pt, rect.shrink(4.0), 20.0, (60.0 * k) as u8, 3.0 + 3.0 * k, 14.0);
+                }
+                pt.rect_filled(rect, 20.0, lerp_col(th.card, th.card2, k));
+                if press > 0.01 {
+                    pt.rect_filled(rect, 20.0, th.text.gamma_multiply(0.05 * press));
+                }
+                let art = Rect::from_min_size(rect.min + Vec2::new(12.0, 12.0), Vec2::splat(48.0));
+                pt.rect_filled(art, 14.0, th.accent.gamma_multiply(0.20));
+                pt.text(art.center(), Align2::CENTER_CENTER, ic::PLAYLIST_PLAY, icon_font(24.0), th.accent);
                 pt.text(Pos2::new(art.right() + 16.0, rect.center().y - 9.0), Align2::LEFT_CENTER, &p.name,
                         FontId::proportional(16.0), th.text);
                 pt.text(Pos2::new(art.right() + 16.0, rect.center().y + 11.0), Align2::LEFT_CENTER,
                         format!("{} songs", p.tracks.len()), FontId::proportional(13.0), th.dim);
+                let ar = Rect::from_center_size(Pos2::new(rect.right() - 26.0, rect.center().y), Vec2::splat(32.0));
+                pt.text(ar.center(), Align2::CENTER_CENTER, ic::BACK, icon_font(18.0), th.dim);
+                ripple(ui, &resp, rect, 20.0, th.accent);
                 if resp.hovered() {
                     ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
                 }
                 if resp.clicked() {
                     open = Some(i);
                 }
-                ui.add_space(6.0);
             }
         });
         if refresh {
@@ -2956,16 +3317,16 @@ impl Rustym {
         let mut play_all = false;
         let mut back = false;
         ui.horizontal(|ui| {
-            if ui.button("‹ Back").clicked() {
+            if back_button(ui, th).clicked() {
                 back = true;
             }
-            ui.label(RichText::new(&name).size(24.0).strong().color(th.text));
+            ui.label(RichText::new(&name).font(bold_id(24.0)).color(th.text));
             ui.label(RichText::new(format!("{count} songs")).color(th.dim));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if ui.button("Delete playlist").clicked() {
+                if ui.add(m3_outlined(th, ic::DELETE, "Delete playlist").min_size(Vec2::new(0.0, 36.0))).clicked() {
                     delete = true;
                 }
-                if count > 0 && ui.add(accent_button(th, "Play all")).clicked() {
+                if count > 0 && ui.add(m3_filled(th, ic::PLAY, "Play all").min_size(Vec2::new(0.0, 36.0))).clicked() {
                     play_all = true;
                 }
             });
@@ -3025,16 +3386,17 @@ impl Rustym {
             );
             ui.add_space(10.0);
             ui.horizontal_wrapped(|ui| {
-                if ui.add_enabled(!busy, accent_button(th, "Run diagnostics")).clicked() {
+                ui.spacing_mut().item_spacing.x = 8.0;
+                if ui.add_enabled(!busy, m3_filled(th, ic::BUG, "Run diagnostics")).clicked() {
                     run_health_checks(false);
                 }
-                if ui.add_enabled(!busy, egui::Button::new("Test playback")).clicked() {
+                if ui.add_enabled(!busy, m3_tonal(th, ic::PLAY, "Test playback")).clicked() {
                     run_health_checks(true);
                 }
-                if ui.button("Copy report").clicked() {
+                if ui.add(m3_tonal(th, ic::SAVE, "Copy report")).clicked() {
                     ctx.copy_text(logs_as_text());
                 }
-                if ui.button("Clear log").clicked() {
+                if ui.add(m3_outlined(th, ic::DELETE, "Clear log")).clicked() {
                     logs_clear();
                     self.logs_cache = (Instant::now(), Arc::new(Vec::new()));
                 }
@@ -3045,7 +3407,7 @@ impl Rustym {
             });
 
             ui.add_space(16.0);
-            ui.label(RichText::new("Diagnostics").size(16.0).strong().color(th.text));
+            ui.label(RichText::new("Diagnostics").font(bold_id(16.0)).color(th.text));
             ui.label(
                 RichText::new("Everything that can stop Rustym from running: mpv, its libraries, yt-dlp, python, deno, your Google login and YouTube Music itself.")
                     .size(12.0)
@@ -3063,13 +3425,18 @@ impl Rustym {
                 };
                 egui::Frame::none()
                     .fill(th.card)
-                    .rounding(8.0)
-                    .inner_margin(Margin::symmetric(12.0, 8.0))
+                    .rounding(18.0)
+                    .inner_margin(Margin::symmetric(14.0, 10.0))
                     .show(ui, |ui| {
                         ui.set_width(ui.available_width());
                         ui.horizontal_wrapped(|ui| {
-                            ui.label(RichText::new("●").color(col));
-                            ui.label(RichText::new(c.name.clone()).strong().color(th.text));
+                            let ig = match c.sev {
+                                0 => ic::CHECK_CIRCLE,
+                                1 => ic::WARNING,
+                                _ => ic::ERROR,
+                            };
+                            ui.label(RichText::new(ig).font(icon_font(17.0)).color(col));
+                            ui.label(RichText::new(c.name.clone()).font(bold_id(13.0)).color(th.text));
                             ui.label(RichText::new(c.detail.clone()).color(th.dim2));
                         });
                         if !c.fix.is_empty() {
@@ -3080,7 +3447,7 @@ impl Rustym {
             }
 
             ui.add_space(16.0);
-            ui.label(RichText::new("Last mpv / yt-dlp output").size(16.0).strong().color(th.text));
+            ui.label(RichText::new("Last mpv / yt-dlp output").font(bold_id(16.0)).color(th.text));
             let mt = mpv_log_tail(30);
             ui.label(
                 RichText::new(if mt.is_empty() { "(nothing yet - play a song)".to_string() } else { mt })
@@ -3091,11 +3458,11 @@ impl Rustym {
 
             ui.add_space(16.0);
             ui.horizontal(|ui| {
-                ui.label(RichText::new("Log").size(16.0).strong().color(th.text));
+                ui.label(RichText::new("Log").font(bold_id(16.0)).color(th.text));
                 ui.add_space(8.0);
-                ui.selectable_value(&mut filter, 0u8, "All");
-                ui.selectable_value(&mut filter, 1u8, "Warnings + errors");
-                ui.selectable_value(&mut filter, 2u8, "Errors");
+                if chip(ui, th, "", "All", filter == 0).clicked() { filter = 0; }
+                if chip(ui, th, ic::WARNING, "Warnings + errors", filter == 1).clicked() { filter = 1; }
+                if chip(ui, th, ic::ERROR, "Errors", filter == 2).clicked() { filter = 2; }
             });
             ui.add_space(4.0);
             let shown: Vec<&LogEntry> = logs.iter().rev().filter(|e| e.level >= filter).take(400).collect();
@@ -3130,7 +3497,7 @@ impl Rustym {
             _ => (0, "Settings"),
         };
         ui.horizontal(|ui| {
-            ui.label(RichText::new(title).size(24.0).strong().color(th.text));
+            ui.label(RichText::new(title).font(bold_id(28.0)).color(th.text));
             if self.loading && tab == 0 {
                 ui.add_space(8.0);
                 spin(ui, th);
@@ -3160,29 +3527,34 @@ impl Rustym {
         }
     }
 
-    /// A titled settings section rendered as one rounded card.
+    /// A titled settings section rendered as one Material card.
     fn settings_group(ui: &mut egui::Ui, th: Theme, title: &str, f: impl FnOnce(&mut egui::Ui)) {
-        egui::Frame::none().fill(th.card).rounding(16.0).inner_margin(Margin::same(18.0)).show(ui, |ui| {
+        egui::Frame::none().fill(th.card).rounding(24.0).inner_margin(Margin::same(20.0)).show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.label(RichText::new(title).font(serif_id(18.0)).color(th.text));
-            ui.add_space(8.0);
+            ui.add_space(10.0);
             f(ui);
         });
-        ui.add_space(10.0);
+        ui.add_space(12.0);
     }
 
-    /// Checkbox row with a short description underneath.
+    /// Setting row with an animated Material 3 switch and a short description.
     fn settings_toggle(ui: &mut egui::Ui, th: Theme, on: &mut bool, title: &str, sub: &str) -> bool {
         let mut changed = false;
         ui.horizontal(|ui| {
-            if ui.checkbox(on, RichText::new(title).size(14.0).color(th.text)).changed() {
+            let tw = (ui.available_width() - 70.0).max(140.0);
+            ui.allocate_ui_with_layout(Vec2::new(tw, 0.0), Layout::top_down(Align::Min), |ui| {
+                ui.spacing_mut().item_spacing.y = 2.0;
+                ui.label(RichText::new(title).size(14.5).color(th.text));
+                if !sub.is_empty() {
+                    ui.add(egui::Label::new(RichText::new(sub).size(12.0).color(th.dim)).wrap());
+                }
+            });
+            if m3_switch(ui, th, on).changed() {
                 changed = true;
             }
         });
-        if !sub.is_empty() {
-            ui.label(RichText::new(sub).size(11.5).color(th.dim));
-        }
-        ui.add_space(6.0);
+        ui.add_space(12.0);
         changed
     }
 
@@ -3196,14 +3568,25 @@ impl Rustym {
                 let mut pick = None;
                 ui.horizontal_wrapped(|ui| {
                     for (i, t) in THEMES.iter().enumerate() {
-                        let (rect, resp) = ui.allocate_exact_size(Vec2::new(112.0, 56.0), Sense::click());
+                        let (rect, resp) = ui.allocate_exact_size(Vec2::new(126.0, 64.0), Sense::click());
                         let sel = self.cfg.theme == i;
-                        let p = ui.painter();
-                        p.rect_filled(rect, 12.0, t.panel);
-                        p.rect_stroke(rect, 12.0, Stroke::new(if sel { 2.0_f32 } else { 1.0_f32 }, if sel { t.accent } else { t.card2 }));
-                        p.circle_filled(Pos2::new(rect.left() + 22.0, rect.center().y), 9.0, t.accent);
-                        p.text(Pos2::new(rect.left() + 38.0, rect.center().y), Align2::LEFT_CENTER, t.name,
-                               FontId::proportional(13.5), t.text);
+                        let k = anim_bool(ui, resp.id.with("h"), resp.hovered());
+                        let sk = anim_bool(ui, resp.id.with("s"), sel);
+                        let p = ui.painter().clone();
+                        if k > 0.01 && !sel {
+                            soft_shadow(&p, rect.shrink(4.0), 20.0, (60.0 * k) as u8, 3.0, 12.0);
+                        }
+                        p.rect_filled(rect, 20.0, lerp_col(t.panel, t.card, k));
+                        if sk > 0.01 {
+                            p.rect_stroke(rect, 20.0, Stroke::new(2.0_f32, t.accent.gamma_multiply(sk)));
+                            p.circle_filled(rect.right_top() - Vec2::new(18.0, 18.0), 8.0 * sk, t.accent);
+                        } else {
+                            p.rect_stroke(rect, 20.0, Stroke::new(1.0_f32, lerp_col(t.card2, t.accent, 0.25 * k)));
+                        }
+                        p.circle_filled(Pos2::new(rect.left() + 24.0, rect.center().y), 10.0, t.accent);
+                        p.text(Pos2::new(rect.left() + 42.0, rect.center().y), Align2::LEFT_CENTER, t.name,
+                               FontId::proportional(14.0), t.text);
+                        ripple(ui, &resp, rect, 20.0, t.accent);
                         if resp.hovered() {
                             ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
                         }
@@ -3324,11 +3707,11 @@ impl Rustym {
                         account_avatar(ui, th, &self.cfg.account_photo, &self.cfg.account_name, 44.0);
                         ui.vertical(|ui| {
                             let nm = if self.cfg.account_name.is_empty() { "Signed in to Google" } else { self.cfg.account_name.as_str() };
-                            ui.label(RichText::new(nm).size(15.0).strong().color(th.text));
-                            ui.label(RichText::new("● Signed in").size(12.0).color(th.accent));
+                            ui.label(RichText::new(nm).font(bold_id(15.0)).color(th.text));
+                            ui.label(icon_text(ic::CHECK_CIRCLE, "Signed in", 12.0, th.accent));
                         });
                         ui.add_space(10.0);
-                        if ui.button("Sign out").clicked() {
+                        if ui.add(m3_tonal(th, ic::LOGOUT, "Sign out")).clicked() {
                             self.sign_out();
                         }
                     });
@@ -3336,16 +3719,16 @@ impl Rustym {
                     ui.horizontal(|ui| {
                         spin(ui, th);
                         ui.label(RichText::new("Waiting for you to finish signing in…").color(th.dim));
-                        if ui.button("Cancel").clicked() {
+                        if chip(ui, th, ic::CLOSE, "Cancel", false).clicked() {
                             self.cancel_login();
                         }
                     });
                 } else {
                     ui.horizontal(|ui| {
-                        if ui.add(accent_button(th, "Sign in with Google")).clicked() {
+                        if ui.add(m3_filled(th, ic::LOGIN, "Sign in with Google")).clicked() {
                             self.start_login(ctx);
                         }
-                        if ui.button("Use cookies.txt").clicked() {
+                        if ui.add(m3_outlined(th, ic::SAVE, "Use cookies.txt")).clicked() {
                             self.use_cookie_file(ctx);
                         }
                     });
@@ -3373,7 +3756,7 @@ impl Rustym {
                 for (name, ver, path, missing) in &self.deps_info {
                     ui.horizontal_wrapped(|ui| {
                         ui.label(RichText::new("●").color(if *missing { red } else { green }));
-                        ui.label(RichText::new(*name).strong().size(13.5).color(th.text));
+                        ui.label(RichText::new(*name).font(bold_id(13.5)).color(th.text));
                         ui.label(RichText::new(if *missing { "not found".into() } else { ver.clone() })
                             .size(13.0).color(if *missing { red } else { th.dim2 }));
                         if !path.is_empty() {
@@ -3383,7 +3766,7 @@ impl Rustym {
                 }
                 ui.add_space(10.0);
                 ui.horizontal_wrapped(|ui| {
-                    if ui.add_enabled(!self.deps_busy, accent_button(th, "Update yt-dlp & deno")).clicked() {
+                    if ui.add_enabled(!self.deps_busy, m3_filled(th, ic::UPDATE, "Update yt-dlp & deno")).clicked() {
                         self.deps_busy = true;
                         self.deps_report = "Downloading the newest yt-dlp and deno…".into();
                         self.bg(ctx, || Msg::Deps(engine::update_runtime_deps()));
@@ -3410,7 +3793,8 @@ impl Rustym {
             // ---------- Maintenance ----------
             Self::settings_group(ui, th, "Maintenance", |ui| {
                 ui.horizontal_wrapped(|ui| {
-                    if ui.button("Clear artwork cache").clicked() {
+                    ui.spacing_mut().item_spacing.x = 8.0;
+                    if ui.add(m3_tonal(th, ic::CLEAN, "Clear artwork cache")).clicked() {
                         self.img.forget_all();
                         let loaders = ctx.loaders();
                         loaders.include.forget_all();
@@ -3422,17 +3806,17 @@ impl Rustym {
                         }
                         self.toast = Some(("Artwork cache cleared".into(), Instant::now()));
                     }
-                    if ui.button("Clear saved liked songs").clicked() {
+                    if ui.add(m3_tonal(th, ic::FAVORITE_BORDER, "Clear saved liked songs")).clicked() {
                         liked_cache_clear();
                         self.toast = Some(("Saved liked songs cleared".into(), Instant::now()));
                     }
-                    if ui.button("Export local playlists").clicked() {
+                    if ui.add(m3_tonal(th, ic::SAVE, "Export local playlists")).clicked() {
                         self.export_playlists();
                     }
-                    if ui.button("Import local playlists").clicked() {
+                    if ui.add(m3_tonal(th, ic::FOLDER, "Import local playlists")).clicked() {
                         self.import_playlists();
                     }
-                    if ui.button("Clear listening stats").clicked() {
+                    if ui.add(m3_tonal(th, ic::DELETE, "Clear listening stats")).clicked() {
                         store::clear();
                         self.toast = Some(("Listening stats cleared".into(), Instant::now()));
                     }
@@ -3454,7 +3838,7 @@ impl Rustym {
                 ui.horizontal(|ui| {
                     ui.label(RichText::new("License: GNU GPL v3.0").size(12.0).color(th.dim2));
                     let repo = "https://github.com/Jagan-Srinivasan/Rustym";
-                    if ui.button("Copy project link").clicked() {
+                    if ui.add(m3_tonal(th, ic::SAVE, "Copy project link").min_size(Vec2::new(0.0, 36.0))).clicked() {
                         ui.ctx().copy_text(repo.to_string());
                         self.toast = Some(("Project link copied".into(), Instant::now()));
                     }
@@ -3465,7 +3849,7 @@ impl Rustym {
                         .color(th.dim),
                 );
                 ui.add_space(8.0);
-                if ui.button("Quit Rustym").clicked() {
+                if ui.add(m3_outlined(th, ic::STOP, "Quit Rustym")).clicked() {
                     self.cfg.save();
                     let _ = self.cmd.send(Cmd::Quit);
                 }
@@ -3475,34 +3859,38 @@ impl Rustym {
     
     fn main_panel(&mut self, ctx: &egui::Context) {
         let th = self.theme;
+        // Page change: Material fade + tiny upward slide. Time based, so every
+        // page (including Home at startup) always settles at full opacity.
+        let now = ctx.input(|i| i.time);
+        let k = ease_out((((now - self.page_started) / 0.28).clamp(0.0, 1.0)) as f32);
+        if k < 1.0 {
+            ctx.request_repaint();
+        }
         egui::CentralPanel::default()
-            .frame(egui::Frame::none().fill(th.bg).inner_margin(Margin::symmetric(28.0, 22.0)))
+            .frame(egui::Frame::none().fill(th.bg).inner_margin(Margin::symmetric(26.0, 20.0)))
             .show(ctx, |ui| {
-                let full = ui.max_rect().expand2(Vec2::new(28.0, 22.0));
-                vgradient(
-                    ui.painter(),
-                    Rect::from_min_size(full.min, Vec2::new(full.width(), 280.0)),
-                    th.accent.gamma_multiply(0.16),
-                    Color32::TRANSPARENT,
-                );
                 self.top_bar(ui, ctx);
                 ui.add_space(6.0);
-                match self.view {
-                    View::Home => self.page_home(ui, ctx),
-                    View::Mix(i) => self.page_mix(ui, i),
-                    View::Remote(i) => self.page_remote(ui, i),
-                    View::Search => self.page_search(ui, ctx),
-                    View::Liked => self.page_liked(ui, ctx),
-                    View::Now => self.page_now(ui, ctx),
-                    View::Playlists => self.page_playlists(ui, ctx),
-                    View::Playlist(i) => self.page_playlist(ui, i),
-                    View::Settings | View::Stats | View::Logs => self.page_system_tabs(ui, ctx),
-                    View::Albums => self.page_cards(ui, ctx, 0),
-                    View::Artists => self.page_cards(ui, ctx, 1),
-                    View::History => self.page_history(ui, ctx),
-                    View::Local => self.page_local(ui, ctx),
-                    View::Detail => self.page_detail(ui, ctx),
-                }
+                ui.scope(|ui| {
+                    ui.set_opacity(0.35 + 0.65 * k);
+                    ui.add_space((1.0 - k) * 12.0);
+                    match self.view {
+                        View::Home => self.page_home(ui, ctx),
+                        View::Mix(i) => self.page_mix(ui, i),
+                        View::Remote(i) => self.page_remote(ui, i),
+                        View::Search => self.page_search(ui, ctx),
+                        View::Liked => self.page_liked(ui, ctx),
+                        View::Now => self.page_now(ui, ctx),
+                        View::Playlists => self.page_playlists(ui, ctx),
+                        View::Playlist(i) => self.page_playlist(ui, i),
+                        View::Settings | View::Stats | View::Logs => self.page_system_tabs(ui, ctx),
+                        View::Albums => self.page_cards(ui, ctx, 0),
+                        View::Artists => self.page_cards(ui, ctx, 1),
+                        View::History => self.page_history(ui, ctx),
+                        View::Local => self.page_local(ui, ctx),
+                        View::Detail => self.page_detail(ui, ctx),
+                    }
+                });
             });
     }
 
@@ -3511,13 +3899,15 @@ impl Rustym {
     fn top_bar(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         let th = self.theme;
         ui.horizontal(|ui| {
-            // Back button (uses the app's real navigation history).
-            let can_back = !self.back.is_empty();
-            let (r, resp) = ui.allocate_exact_size(Vec2::splat(32.0), Sense::click());
-            let p = ui.painter();
-            if can_back {
-                p.circle_filled(r.center(), 16.0, th.card);
-                p.text(r.center(), Align2::CENTER_CENTER, "‹", FontId::proportional(19.0), th.text);
+            // Back button, only when there is somewhere to go back to.
+            if !self.back.is_empty() {
+                let (r, resp) = ui.allocate_exact_size(Vec2::splat(40.0), Sense::click());
+                let k = anim_bool(ui, resp.id.with("h"), resp.hovered());
+                let p = ui.painter().clone();
+                if k > 0.01 {
+                    p.circle_filled(r.center(), 20.0, th.text.gamma_multiply(0.08 * k));
+                }
+                p.text(r.center(), Align2::CENTER_CENTER, ic::BACK, icon_font(22.0), lerp_col(th.dim2, th.text, k));
                 if resp.clicked() {
                     if let Some(v) = self.back.pop() {
                         self.go(ctx, v);
@@ -3525,9 +3915,6 @@ impl Rustym {
                 } else if resp.hovered() {
                     ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
                 }
-            } else {
-                p.circle_filled(r.center(), 16.0, th.card.gamma_multiply(0.55));
-                p.text(r.center(), Align2::CENTER_CENTER, "‹", FontId::proportional(19.0), th.dim);
             }
 
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -3535,26 +3922,30 @@ impl Rustym {
                 if self.view == View::Search {
                     return;
                 }
-                let w = (ui.available_width() * 0.42).clamp(240.0, 420.0);
-                let (rect, resp) = ui.allocate_exact_size(Vec2::new(w, 34.0), Sense::click());
-                let p = ui.painter();
-                // Lighter fill + a visible stroke so the pill stands out on any theme.
-                p.rect_filled(rect, 17.0, th.card2);
-                p.rect_stroke(rect, 17.0, Stroke::new(1.0_f32, lerp_col(th.card2, th.text, 0.25)));
+                let w = (ui.available_width() * 0.44).clamp(250.0, 440.0);
+                let (rect, resp) = ui.allocate_exact_size(Vec2::new(w, 44.0), Sense::click());
+                let hk = anim_bool(ui, resp.id.with("h"), resp.hovered());
+                let p = ui.painter().clone();
+                if hk > 0.01 {
+                    soft_shadow(&p, rect.shrink(4.0), 22.0, (60.0 * hk) as u8, 3.0, 12.0);
+                }
+                p.rect_filled(rect, 22.0, lerp_col(th.card, th.card2, hk));
+                p.rect_stroke(rect, 22.0, Stroke::new(1.0_f32, lerp_col(outline(th), th.accent, 0.25 * hk)));
                 p.text(
-                    Pos2::new(rect.left() + 16.0, rect.center().y),
-                    Align2::LEFT_CENTER,
-                    "⌕",
-                    FontId::proportional(15.0),
-                    th.dim2,
+                    Pos2::new(rect.left() + 18.0, rect.center().y),
+                    Align2::CENTER_CENTER,
+                    ic::SEARCH,
+                    icon_font(20.0),
+                    lerp_col(th.dim, th.accent, 0.4 * hk),
                 );
                 p.text(
-                    Pos2::new(rect.left() + 36.0, rect.center().y),
+                    Pos2::new(rect.left() + 40.0, rect.center().y),
                     Align2::LEFT_CENTER,
                     "Search songs, artists, playlists…",
-                    FontId::proportional(13.0),
+                    FontId::proportional(14.0),
                     th.dim,
                 );
+                ripple(ui, &resp, rect, 22.0, th.accent);
                 if resp.clicked() {
                     self.go(ctx, View::Search);
                 } else if resp.hovered() {
@@ -3577,37 +3968,65 @@ impl Rustym {
             .resizable(false)
             .anchor(Align2::CENTER_CENTER, [0.0, 0.0])
             .show(ctx, |ui| {
-                ui.set_min_width(320.0);
-                ui.label(RichText::new(&t.title).strong().color(th.text));
-                ui.add_space(8.0);
+                ui.set_min_width(360.0);
+                ui.label(icon_text(ic::PLAYLIST_ADD, &t.title, 16.0, th.text));
+                ui.label(RichText::new("Add to playlist").size(12.0).color(th.dim));
+                ui.add_space(10.0);
                 for (i, p) in self.cfg.playlists.iter().enumerate() {
-                    if ui.add_sized([ui.available_width(), 32.0], egui::Button::new(&p.name)).clicked() {
+                    if ui
+                        .add_sized(
+                            [ui.available_width(), 42.0],
+                            egui::Button::new(icon_text(ic::PLAYLIST_PLAY, &p.name, 14.0, th.text))
+                                .fill(th.card)
+                                .rounding(16.0),
+                        )
+                        .clicked()
+                    {
                         chosen = Some(i);
                     }
                 }
                 if self.cfg.signed_in && !self.remote.is_empty() && t.local.is_empty() {
-                    ui.add_space(8.0);
-                    ui.label(RichText::new("YouTube Music playlists").size(12.0).color(th.dim));
+                    ui.add_space(10.0);
+                    ui.label(RichText::new("YouTube Music playlists").font(bold_id(12.0)).color(th.dim));
                     egui::ScrollArea::vertical().max_height(180.0).show(ui, |ui| {
                         for (i, r) in self.remote.iter().enumerate() {
-                            if ui.add_sized([ui.available_width(), 30.0], egui::Button::new(&r.title)).clicked() {
+                            if ui
+                                .add_sized(
+                                    [ui.available_width(), 40.0],
+                                    egui::Button::new(icon_text(ic::PLAYLIST_PLAY, &r.title, 14.0, th.text))
+                                        .fill(th.card)
+                                        .rounding(16.0),
+                                )
+                                .clicked()
+                            {
                                 chosen_yt = Some(i);
                             }
                         }
                     });
                 }
-                ui.add_space(8.0);
+                ui.add_space(10.0);
                 ui.horizontal(|ui| {
-                    ui.add(egui::TextEdit::singleline(&mut self.new_pl).hint_text("New playlist…").desired_width(190.0));
-                    if ui.add(accent_button(th, "Create & add")).clicked() {
+                    egui::Frame::none()
+                        .fill(th.card)
+                        .rounding(20.0)
+                        .inner_margin(Margin::symmetric(14.0, 6.0))
+                        .show(ui, |ui| {
+                            ui.add(
+                                egui::TextEdit::singleline(&mut self.new_pl)
+                                    .hint_text("New playlist…")
+                                    .frame(false)
+                                    .desired_width(170.0),
+                            );
+                        });
+                    if ui.add(m3_filled(th, ic::ADD, "Create & add").min_size(Vec2::new(0.0, 40.0))).clicked() {
                         create = true;
                     }
                 });
-                if self.cfg.signed_in && t.local.is_empty() && ui.button("Create as new YouTube Music playlist").clicked() {
+                if self.cfg.signed_in && t.local.is_empty() && ui.add(m3_tonal(th, ic::ADD, "New YouTube Music playlist")).clicked() {
                     create_yt = true;
                 }
-                ui.add_space(6.0);
-                if ui.button("Cancel").clicked() {
+                ui.add_space(8.0);
+                if chip(ui, th, ic::CLOSE, "Cancel", false).clicked() {
                     close = true;
                 }
             });
@@ -3738,6 +4157,10 @@ impl eframe::App for Rustym {
 
         self.housekeeping(ctx);
         self.shortcuts(ctx);
+        if self.view != self.last_view {
+            self.last_view = self.view;
+            self.page_started = ctx.input(|i| i.time);
+        }
         self.sidebar(ctx);
         self.player(ctx);
         self.queue_panel(ctx);
