@@ -499,6 +499,32 @@ impl Rustym {
     pub(crate) fn shortcuts(&mut self, ctx: &egui::Context) {
         use egui::Key;
         let typing = ctx.wants_keyboard_input();
+        // Interface zoom: Ctrl + (+/=) larger, Ctrl + - smaller, Ctrl + 0 reset.
+        // Works even while a text field has focus, like a browser.
+        let zoom = ctx.input(|i| {
+            let c = i.modifiers.command && !i.modifiers.alt;
+            (
+                c && (i.key_pressed(Key::Plus) || i.key_pressed(Key::Equals)),
+                c && i.key_pressed(Key::Minus),
+                c && i.key_pressed(Key::Num0),
+            )
+        });
+        if zoom.0 || zoom.1 || zoom.2 {
+            let before = self.cfg.ui_scale;
+            let new = if zoom.2 {
+                100.0
+            } else if zoom.0 {
+                (before + 5.0).min(125.0)
+            } else {
+                (before - 5.0).max(80.0)
+            };
+            if (new - before).abs() > 0.01 {
+                self.cfg.ui_scale = new;
+                self.cfg.save();
+            }
+            self.toast = Some((format!("Interface scale: {:.0}%", self.cfg.ui_scale), Instant::now()));
+            ctx.request_repaint();
+        }
         let k = ctx.input(|i| {
             let plain = !i.modifiers.command && !i.modifiers.alt;
             [
@@ -631,6 +657,7 @@ impl Rustym {
                 ("L", "Like / unlike the current song"),
                 ("S", "Shuffle"),
                 ("R", "Repeat: off / all / one"),
+                ("Ctrl + + / − / 0", "Zoom the interface in / out / reset"),
                 ("Ctrl + H  or  F1", "This help"),
                 ("Right-click a song", "Play next, queue, like, radio, artist, album"),
             ] {

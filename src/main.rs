@@ -3867,6 +3867,7 @@ impl Rustym {
                 ui.horizontal(|ui| {
                     ui.label(RichText::new("Interface scale").size(13.5).color(th.dim2));
                     ui.add_sized([260.0, 26.0], egui::Slider::new(&mut self.cfg.ui_scale, 80.0..=125.0).suffix("%").show_value(true));
+                    ui.label(RichText::new("Ctrl + +  /  Ctrl + −  /  Ctrl + 0").size(11.5).color(th.dim));
                     if ui.input(|i| i.pointer.any_released()) || ui.ctx().input(|i| i.time) as i64 != 0 {
                         // saved on release below
                     }
