@@ -614,11 +614,7 @@ fn mix_card(ui: &mut egui::Ui, th: Theme, title: &str, sub: &str, c1: Color32, c
     }
     rounded_gradient(&p, r, 24.0, c1, c2);
     let t = ui.input(|i| i.time) as f32;
-    let drift = (t * 0.6 + title.len() as f32).sin() * 6.0;
-    let dec = Color32::from_white_alpha(22);
-    p.circle_filled(Pos2::new(r.right() - w * 0.2 + drift, r.top() + h * 0.36), h * 0.26, dec);
-    p.circle_stroke(Pos2::new(r.right() - w * 0.2 + drift, r.top() + h * 0.36), h * 0.34, Stroke::new(1.5_f32, Color32::from_white_alpha(30)));
-    p.circle_filled(Pos2::new(r.left() + w * 0.12 - drift * 0.6, r.bottom() - h * 0.1), h * 0.12, dec);
+    let _ = t;
     let clip = p.with_clip_rect(Rect::from_min_max(r.left_top(), Pos2::new(r.right() - 62.0, r.bottom())).shrink(2.0));
     clip.text(Pos2::new(r.left() + 18.0, r.bottom() - 38.0), Align2::LEFT_CENTER, title, FontId::proportional(19.0), Color32::WHITE);
     clip.text(Pos2::new(r.left() + 18.0, r.bottom() - 16.0), Align2::LEFT_CENTER, sub, FontId::proportional(12.0), Color32::from_white_alpha(205));
@@ -635,7 +631,7 @@ fn mix_card(ui: &mut egui::Ui, th: Theme, title: &str, sub: &str, c1: Color32, c
 
 /// Premium collection card for YouTube playlists: layered gradients, a soft accent blob,
 /// a semi-transparent glyph, title + subtitle + count, and a play bubble on hover.
-fn collection_card(ui: &mut egui::Ui, th: Theme, title: &str, sub: &str, count: Option<usize>, c1: Color32, c2: Color32, c3: Color32, w: f32) -> egui::Response {
+fn collection_card(ui: &mut egui::Ui, th: Theme, title: &str, sub: &str, count: Option<usize>, c1: Color32, c2: Color32, _c3: Color32, w: f32) -> egui::Response {
     let h = (w * 0.78).floor();
     let (rect, resp) = ui.allocate_exact_size(Vec2::new(w, h + 12.0), Sense::click());
     let k = anim_bool(ui, resp.id.with("h"), resp.hovered());
@@ -647,9 +643,6 @@ fn collection_card(ui: &mut egui::Ui, th: Theme, title: &str, sub: &str, count: 
         soft_shadow(&p, r.shrink(3.0), 26.0, (95.0 * lift) as u8, 4.0 + 5.0 * lift, 20.0);
     }
     rounded_gradient(&p, r, 22.0, c1, c2);
-    // accent blob, top-right
-    p.circle_filled(Pos2::new(r.right() - w * 0.18, r.top() + h * 0.28), h * 0.30, c3.gamma_multiply(0.35 + 0.25 * k));
-    p.circle_filled(Pos2::new(r.right() - w * 0.18, r.top() + h * 0.28), h * 0.18, c3.gamma_multiply(0.55 + 0.25 * k));
     // subtle sheen across the card
     p.rect_filled(Rect::from_min_max(r.left_top(), Pos2::new(r.right(), r.top() + h * 0.45)), 22.0, Color32::from_white_alpha(12));
     // large glyph, centre-left, faint
@@ -2941,7 +2934,6 @@ impl Rustym {
             ui.add_space(96.0);
             let (r, _) = ui.allocate_exact_size(Vec2::splat(76.0), Sense::hover());
             let p = ui.painter();
-            p.circle_filled(r.center(), 38.0, th.accent.gamma_multiply(0.14));
             p.text(r.center(), Align2::CENTER_CENTER, ic::NOTE, icon_font(34.0), th.accent);
             ui.add_space(12.0);
             ui.label(RichText::new(big).font(bold_id(20.0)).color(th.text));
@@ -2968,13 +2960,7 @@ impl Rustym {
             let hero_h = 132.0;
             let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), hero_h), Sense::hover());
             rounded_gradient(ui.painter(), rect, 28.0, th.accent, lerp_col(th.accent, th.bg, 0.58));
-            let p = ui.painter();
-            let drift = (time * 0.5).sin() * 10.0;
-            let drift2 = (time * 0.4 + 1.4).cos() * 8.0;
-            p.circle_filled(Pos2::new(rect.right() - 120.0 + drift, rect.center().y), 118.0, Color32::from_white_alpha(22));
-            p.circle_stroke(Pos2::new(rect.right() - 120.0 + drift, rect.center().y), 150.0, Stroke::new(1.5_f32, Color32::from_white_alpha(34)));
-            p.circle_filled(Pos2::new(rect.right() - 58.0 - drift2, rect.top() + 44.0), 22.0, Color32::from_white_alpha(28));
-            p.circle_filled(Pos2::new(rect.right() - 228.0 + drift2, rect.bottom() - 26.0), 11.0, Color32::from_white_alpha(28));
+            let _ = time;
             let inner = rect.shrink2(Vec2::new(24.0, 16.0));
             ui.allocate_new_ui(UiBuilder::new().max_rect(inner), |ui| {
                 ui.set_width((inner.width() - 230.0).max(300.0));
@@ -3178,8 +3164,6 @@ impl Rustym {
         let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 144.0), Sense::hover());
         rounded_gradient(ui.painter(), rect, 28.0, c1, c2);
         let p = ui.painter();
-        p.circle_filled(Pos2::new(rect.right() - 90.0, rect.center().y), 96.0, Color32::from_white_alpha(16));
-        p.circle_stroke(Pos2::new(rect.right() - 90.0, rect.center().y), 124.0, Stroke::new(1.5_f32, Color32::from_white_alpha(26)));
         let clip = p.with_clip_rect(rect.shrink(4.0));
         clip.text(Pos2::new(rect.left() + 30.0, rect.top() + 42.0), Align2::LEFT_CENTER, &r.title, FontId::proportional(32.0), Color32::WHITE);
         clip.text(Pos2::new(rect.left() + 30.0, rect.top() + 76.0), Align2::LEFT_CENTER, "YouTube playlist", FontId::proportional(14.0), Color32::from_white_alpha(215));
@@ -3230,8 +3214,6 @@ impl Rustym {
         let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 160.0), Sense::hover());
         rounded_gradient(ui.painter(), rect, 28.0, m.c1, m.c2);
         let p = ui.painter();
-        p.circle_filled(Pos2::new(rect.right() - 90.0, rect.center().y), 102.0, Color32::from_white_alpha(16));
-        p.circle_stroke(Pos2::new(rect.right() - 90.0, rect.center().y), 132.0, Stroke::new(1.5_f32, Color32::from_white_alpha(26)));
         p.text(Pos2::new(rect.left() + 30.0, rect.top() + 46.0), Align2::LEFT_CENTER, m.title, FontId::proportional(36.0), Color32::WHITE);
         p.text(Pos2::new(rect.left() + 30.0, rect.top() + 84.0), Align2::LEFT_CENTER, m.sub, FontId::proportional(15.0), Color32::from_white_alpha(220));
         let b = Rect::from_min_size(Pos2::new(rect.left() + 30.0, rect.bottom() - 58.0), Vec2::new(150.0, 42.0));
@@ -3311,8 +3293,7 @@ impl Rustym {
         egui::Frame::none().fill(th.card).rounding(20.0).inner_margin(Margin::same(20.0)).show(ui, |ui| {
             let p = ui.painter();
             let r = ui.max_rect();
-            p.circle_filled(r.right_top() - Vec2::new(20.0, 20.0), 120.0, th.accent.gamma_multiply(0.05));
-            ui.horizontal(|ui| {
+                    ui.horizontal(|ui| {
                 ui.vertical(|ui| {
                     ui.label(RichText::new("Your liked songs").font(serif_id(28.0)).color(th.text));
                     ui.label(
@@ -3509,8 +3490,6 @@ impl Rustym {
                     let (rect, _) = ui.allocate_exact_size(Vec2::new(content_w, 220.0), Sense::hover());
                     let p = ui.painter().clone();
                     let c = rect.center();
-                    p.circle_filled(c + Vec2::new(0.0, -30.0), 52.0, th.accent.gamma_multiply(0.10));
-                    p.circle_stroke(c + Vec2::new(0.0, -30.0), 52.0, Stroke::new(1.5_f32, th.accent.gamma_multiply(0.30)));
                     p.text(c + Vec2::new(0.0, -30.0), Align2::CENTER_CENTER, ic::PLAYLIST_PLAY, icon_font(40.0), th.accent);
                     p.text(c + Vec2::new(0.0, 36.0), Align2::CENTER_CENTER, "No playlists yet", FontId::proportional(17.0), th.text);
                     p.text(c + Vec2::new(0.0, 60.0), Align2::CENTER_CENTER, "Create one above or add songs with the + button on any track.", FontId::proportional(12.5), th.dim);

@@ -16,15 +16,7 @@ fn fmt_hms(secs: f64) -> String {
 
 /// Artwork with a soft, breathing accent halo behind it while playing.
 fn glow_art(ui: &mut egui::Ui, th: Theme, src: &str, art: Rect, playing: bool) {
-    let t = ui.input(|i| i.time) as f32;
-    let pulse = if playing { 0.5 + 0.5 * (t * 1.6).sin() } else { 0.0 };
-    let p = ui.painter();
-    // Layered blur-like halo: no hard ring, just a soft fade into the card.
-    for i in 0..5 {
-        let grow = 4.0 + i as f32 * 6.0 + 4.0 * pulse;
-        let a = 0.11 - i as f32 * 0.022 + 0.03 * pulse;
-        p.rect_filled(art.expand(grow), 24.0 + grow, th.accent.gamma_multiply(a.max(0.012)));
-    }
+    let _ = (th, playing);
     thumb(ui, src, art, 24.0);
 }
 
