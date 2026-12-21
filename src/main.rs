@@ -633,6 +633,106 @@ fn mix_card(ui: &mut egui::Ui, th: Theme, title: &str, sub: &str, c1: Color32, c
     resp
 }
 
+/// Premium collection card for YouTube playlists: layered gradients, a soft accent blob,
+/// a semi-transparent glyph, title + subtitle + count, and a play bubble on hover.
+fn collection_card(ui: &mut egui::Ui, th: Theme, title: &str, sub: &str, count: Option<usize>, c1: Color32, c2: Color32, c3: Color32, w: f32) -> egui::Response {
+    let h = (w * 0.78).floor();
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(w, h + 12.0), Sense::click());
+    let k = anim_bool(ui, resp.id.with("h"), resp.hovered());
+    let press = anim_bool(ui, resp.id.with("p"), resp.is_pointer_button_down_on());
+    let lift = k * (1.0 - 0.5 * press);
+    let r = Rect::from_min_size(rect.min + Vec2::new(0.0, 8.0 - 6.0 * lift), Vec2::new(w, h));
+    let p = ui.painter().clone();
+    if lift > 0.01 {
+        soft_shadow(&p, r.shrink(3.0), 26.0, (95.0 * lift) as u8, 4.0 + 5.0 * lift, 20.0);
+    }
+    rounded_gradient(&p, r, 22.0, c1, c2);
+    // accent blob, top-right
+    p.circle_filled(Pos2::new(r.right() - w * 0.18, r.top() + h * 0.28), h * 0.30, c3.gamma_multiply(0.35 + 0.25 * k));
+    p.circle_filled(Pos2::new(r.right() - w * 0.18, r.top() + h * 0.28), h * 0.18, c3.gamma_multiply(0.55 + 0.25 * k));
+    // subtle sheen across the card
+    p.rect_filled(Rect::from_min_max(r.left_top(), Pos2::new(r.right(), r.top() + h * 0.45)), 22.0, Color32::from_white_alpha(12));
+    // large glyph, centre-left, faint
+    let glyph_size = h * 0.42 * (1.0 + 0.05 * k);
+    p.text(Pos2::new(r.left() + 20.0, r.top() + h * 0.34), Align2::LEFT_CENTER, ic::PLAYLIST_PLAY, icon_font(glyph_size), Color32::from_white_alpha(38));
+    // dark gradient overlay at the bottom for text readability
+    p.rect_filled(Rect::from_min_max(Pos2::new(r.left(), r.bottom() - h * 0.42), r.right_bottom()), 22.0, Color32::from_black_alpha(90));
+    let clip = p.with_clip_rect(r.shrink(2.0));
+    clip.text(Pos2::new(r.left() + 18.0, r.bottom() - 52.0), Align2::LEFT_CENTER, title, FontId::proportional(19.0), Color32::WHITE);
+    clip.text(Pos2::new(r.left() + 18.0, r.bottom() - 30.0), Align2::LEFT_CENTER, sub, FontId::proportional(12.0), Color32::from_white_alpha(200));
+    if let Some(n) = count {
+        clip.text(Pos2::new(r.left() + 18.0, r.bottom() - 12.0), Align2::LEFT_CENTER, format!("{n} videos"), FontId::proportional(11.0), Color32::from_white_alpha(150));
+    }
+    play_bubble(&p, th, Pos2::new(r.right() - 34.0, r.bottom() - 34.0 + 6.0 * (1.0 - k)), k);
+    if press > 0.01 {
+        p.rect_filled(r, 22.0, Color32::from_black_alpha((20.0 * press) as u8));
+    }
+    ripple(ui, &resp, r, 22.0, Color32::WHITE);
+    if resp.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    resp
+}
+
+/// Premium local playlist card: collage artwork from the first four tracks, name + count,
+/// and a play bubble on hover.
+fn playlist_card(ui: &mut egui::Ui, th: Theme, p: &Playlist, w: f32) -> egui::Response {
+    let pad = 12.0;
+    let art_side = (w - pad * 2.0).floor();
+    let h = art_side + 64.0;
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(w, h), Sense::click());
+    let k = anim_bool(ui, resp.id.with("h"), resp.hovered());
+    let press = anim_bool(ui, resp.id.with("p"), resp.is_pointer_button_down_on());
+    let painter = ui.painter().clone();
+    if k > 0.01 {
+        soft_shadow(&painter, rect.shrink(4.0), 20.0, (70.0 * k) as u8, 3.0 + 3.0 * k, 16.0);
+    }
+    painter.rect_filled(rect, 20.0, lerp_col(th.card, th.card2, k));
+    if press > 0.01 {
+        painter.rect_filled(rect, 20.0, th.text.gamma_multiply(0.05 * press));
+    }
+    let art = Rect::from_min_size(rect.min + Vec2::splat(pad), Vec2::splat(art_side));
+    let tracks = &p.tracks;
+    if tracks.is_empty() {
+        rounded_gradient(&painter, art, 16.0, th.accent.gamma_multiply(0.30), th.card2);
+        painter.text(art.center(), Align2::CENTER_CENTER, ic::PLAYLIST_PLAY, icon_font(art_side * 0.32), th.accent);
+    } else if tracks.len() == 1 {
+        thumb(ui, &tracks[0].id, art, 16.0);
+    } else {
+        // 2x2 collage of the first four tracks
+        let half = (art_side / 2.0).floor();
+        let gap = 2.0;
+        let cell = half - gap;
+        for (idx, t) in tracks.iter().take(4).enumerate() {
+            let col = idx % 2;
+            let row = idx / 2;
+            let cell_rect = Rect::from_min_size(
+                art.min + Vec2::new(col as f32 * half + gap * 0.5, row as f32 * half + gap * 0.5),
+                Vec2::splat(cell),
+            );
+            thumb(ui, &t.id, cell_rect, 6.0);
+        }
+        if tracks.len() > 4 {
+            let p = ui.painter().clone();
+            p.rect_filled(art, 16.0, Color32::from_black_alpha(90));
+            p.text(art.center(), Align2::CENTER_CENTER, format!("+{}", tracks.len() - 4), FontId::proportional(art_side * 0.22), Color32::WHITE);
+        }
+    }
+    let painter = ui.painter().clone();
+    if k > 0.01 {
+        painter.rect_filled(art, 16.0, Color32::from_black_alpha((40.0 * k) as u8));
+    }
+    play_bubble(&painter, th, art.right_bottom() + Vec2::new(-26.0, -26.0 + 6.0 * (1.0 - k)), k);
+    let tw = w - 24.0;
+    ellipsis_text(&painter, Pos2::new(rect.left() + 12.0, art.bottom() + 18.0), &p.name, medium_id(14.5), th.text, tw);
+    ellipsis_text(&painter, Pos2::new(rect.left() + 12.0, art.bottom() + 38.0), &format!("{} songs", p.tracks.len()), FontId::proportional(12.0), th.dim, tw);
+    if resp.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    ripple(ui, &resp, rect, 20.0, th.accent);
+    resp
+}
+
 /// Title shown in the UI. "Short titles" strips YouTube video title noise.
 fn shown_title(cfg: &Config, t: &Track) -> String {
     if cfg.clean_titles && t.local.is_empty() {
@@ -3178,143 +3278,202 @@ impl Rustym {
         self.handle_act(act, None);
     }
 
-    fn page_playlists(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
-        let th = self.theme;
-        ui.label(RichText::new("Playlists").font(bold_id(24.0)).color(th.text));
-        ui.add_space(12.0);
-        let mut create = false;
-        ui.horizontal(|ui| {
-            ui.allocate_ui_with_layout(Vec2::new(460.0, 44.0), Layout::left_to_right(Align::Center), |ui| {
-                egui::Frame::none().fill(th.card).rounding(22.0).inner_margin(Margin::symmetric(16.0, 8.0)).show(ui, |ui| {
-                    ui.add(
-                        egui::TextEdit::singleline(&mut self.new_pl)
-                            .hint_text("New playlist name…")
-                            .frame(false)
-                            .font(FontId::proportional(15.0))
-                            .desired_width(400.0),
-                    );
-                });
-            });
-            if ui.add_sized([132.0, 44.0], m3_filled(th, ic::ADD, "Create")).clicked() {
-                create = true;
-            }
-        });
-        let enter = ui.input(|i| i.key_pressed(egui::Key::Enter));
-        if enter && !self.new_pl.trim().is_empty() {
-            create = true;
-        }
-        ui.add_space(8.0);
-        // Spotify playlist import (public playlists, matched to YouTube Music).
-        ui.horizontal(|ui| {
-            ui.allocate_ui_with_layout(Vec2::new(460.0, 44.0), Layout::left_to_right(Align::Center), |ui| {
-                egui::Frame::none().fill(th.card).rounding(22.0).inner_margin(Margin::symmetric(16.0, 8.0)).show(ui, |ui| {
-                    ui.add(
-                        egui::TextEdit::singleline(&mut self.spotify_url)
-                            .hint_text("Paste a Spotify playlist link (open.spotify.com/playlist/…)")
-                            .frame(false)
-                            .font(FontId::proportional(13.5))
-                            .desired_width(400.0),
-                    );
-                });
-            });
-            if ui.add_sized([144.0, 44.0], m3_tonal(th, ic::LIBRARY_ADD, "Import")).clicked() {
-                if self.spotify_url.trim().is_empty() {
-                    self.toast = Some(("Paste a Spotify playlist link first".into(), Instant::now()));
-                } else {
-                    let url = self.spotify_url.trim().to_string();
-                    self.toast = Some(("Importing Spotify playlist (matching each track on YouTube Music)…".into(), Instant::now()));
-                    self.bg(ctx, move || match engine::spotify_import(&url) {
-                        Ok((name, tracks)) => Msg::SpotifyImported(name, tracks),
-                        Err(e) => Msg::Toast(format!("Spotify import failed: {e}")),
-                    });
+        fn page_playlists(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+            let th = self.theme;
+            let avail = ui.available_width();
+            let content_w = avail.min(1180.0);
+            let mut open = None;
+            let mut open_remote: Option<usize> = None;
+            let mut refresh = false;
+            egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+                // ---- Header (editorial) ----
+                ui.label(RichText::new("Your Playlists").font(bold_id(34.0)).color(th.text));
+                ui.add_space(2.0);
+                ui.label(RichText::new("Your music, your collections.").size(14.0).color(th.dim));
+                let total = self.cfg.playlists.len() + self.remote.len();
+                if total > 0 {
+                    ui.add_space(4.0);
+                    ui.label(RichText::new(format!("{} playlist{}", total, if total == 1 { "" } else { "s" })).size(12.0).color(th.dim2));
                 }
-            }
-        });
-        ui.label(RichText::new("Works with public playlists. Each Spotify track is searched on YouTube Music and added to a new local playlist.").size(11.5).color(th.dim));
-        if create && !self.new_pl.trim().is_empty() {
-            self.cfg.playlists.push(Playlist { name: self.new_pl.trim().to_string(), tracks: vec![] });
-            self.new_pl.clear();
-            self.cfg.save();
-        }
-        ui.add_space(14.0);
-        let mut open = None;
-        let mut open_remote: Option<usize> = None;
-        let mut refresh = false;
-        egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-            if self.cfg.signed_in {
-                ui.horizontal(|ui| {
-                    ui.label(RichText::new("From YouTube").font(bold_id(18.0)).color(th.text));
-                    if self.remote_loading {
-                        spin(ui, th);
-                    } else if glyph_btn(ui, th, ic::REFRESH, 34.0, false).on_hover_text("Refresh").clicked() {
-                        refresh = true;
+                ui.add_space(22.0);
+
+                // ---- Create (compact, centred) ----
+                ui.with_layout(Layout::top_down(Align::Center), |ui| {
+                    egui::Frame::none().fill(th.card).rounding(18.0)
+                        .inner_margin(Margin::same(18.0)).show(ui, |ui| {
+                        ui.set_width(520.0);
+                        ui.horizontal(|ui| {
+                            ui.label(RichText::new("Create a playlist").font(medium_id(14.0)).color(th.text));
+                        });
+                        ui.add_space(8.0);
+                        ui.horizontal(|ui| {
+                            let input_w = 520.0 - 120.0 - 16.0;
+                            egui::Frame::none().fill(th.card2).rounding(16.0)
+                                .inner_margin(Margin::symmetric(14.0, 7.0)).show(ui, |ui| {
+                                ui.add(
+                                    egui::TextEdit::singleline(&mut self.new_pl)
+                                        .hint_text("Playlist name...")
+                                        .frame(false)
+                                        .font(FontId::proportional(14.0))
+                                        .desired_width(input_w - 28.0),
+                                );
+                            });
+                            ui.add_space(8.0);
+                            let enter = ui.input(|i| i.key_pressed(egui::Key::Enter));
+                            let do_create = ui.add_sized([112.0, 36.0], m3_filled(th, ic::ADD, "Create")).clicked()
+                                || (enter && !self.new_pl.trim().is_empty());
+                            if do_create && !self.new_pl.trim().is_empty() {
+                                self.cfg.playlists.push(Playlist { name: self.new_pl.trim().to_string(), tracks: vec![] });
+                                self.new_pl.clear();
+                                self.cfg.save();
+                            }
+                        });
+                        ui.add_space(12.0);
+                        let sep = ui.available_rect_before_wrap();
+                        ui.painter().hline(sep.x_range(), sep.top(), Stroke::new(1.0_f32, th.card2));
+                        ui.add_space(12.0);
+                                                ui.add_space(12.0);
+                                                let sep = ui.available_rect_before_wrap();
+                                                ui.painter().hline(sep.x_range(), sep.top(), Stroke::new(1.0_f32, th.card2));
+                                                ui.add_space(12.0);
+                                                // Spotify import: distinct green-tinted panel
+                                                egui::Frame::none().fill(Color32::from_rgb(18, 38, 28)).rounding(16.0)
+                                                    .inner_margin(Margin::same(14.0)).show(ui, |ui| {
+                                                    ui.set_width(492.0);
+                                                    ui.horizontal(|ui| {
+                                                        ui.label(RichText::new(ic::LIBRARY_ADD).font(icon_font(22.0)).color(rgb(30, 215, 96)));
+                                                        ui.add_space(8.0);
+                                                        ui.vertical(|ui| {
+                                                            ui.label(RichText::new("Import from Spotify").font(medium_id(13.5)).color(th.text));
+                                                            ui.label(RichText::new("Paste a public playlist link").size(10.5).color(th.dim));
+                                                        });
+                                                    });
+                                                    ui.add_space(8.0);
+                                                    ui.horizontal(|ui| {
+                                                        let input_w = 492.0 - 100.0 - 12.0;
+                                                        egui::Frame::none().fill(th.card2).rounding(12.0)
+                                                            .inner_margin(Margin::symmetric(12.0, 6.0)).show(ui, |ui| {
+                                                            ui.add(
+                                                                egui::TextEdit::singleline(&mut self.spotify_url)
+                                                                    .hint_text("https://open.spotify.com/playlist/...")
+                                                                    .frame(false)
+                                                                    .font(FontId::proportional(12.5))
+                                                                    .desired_width(input_w - 24.0),
+                                                            );
+                                                        });
+                                                        ui.add_space(8.0);
+                                                        let green = rgb(30, 215, 96);
+                                                        if ui.add(egui::Button::new(RichText::new("Import").color(Color32::WHITE).size(13.0))
+                                                            .fill(green).rounding(12.0).min_size(Vec2::new(92.0, 32.0))).clicked() {
+                                                            if self.spotify_url.trim().is_empty() {
+                                                                self.toast = Some(("Paste a Spotify playlist link first".into(), Instant::now()));
+                                                            } else {
+                                                                let url = self.spotify_url.trim().to_string();
+                                                                self.toast = Some(("Importing Spotify playlist...".into(), Instant::now()));
+                                                                self.bg(ctx, move || match engine::spotify_import(&url) {
+                                                                    Ok((name, tracks)) => Msg::SpotifyImported(name, tracks),
+                                                                    Err(e) => Msg::Toast(format!("Spotify import failed: {e}")),
+                                                                });
+                                                            }
+                                                        }
+                                                    });
+                                                });
+
+                    });
+                        });
+                ui.add_space(26.0);
+                // ---- YouTube collections ----
+                if self.cfg.signed_in {
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new("From YouTube").font(bold_id(20.0)).color(th.text));
+                        ui.add_space(8.0);
+                        if self.remote_loading {
+                            spin(ui, th);
+                        } else if glyph_btn(ui, th, ic::REFRESH, 30.0, false).on_hover_text("Refresh").clicked() {
+                            refresh = true;
+                        }
+                    });
+                    ui.add_space(8.0);
+                    if self.remote.is_empty() {
+                        if !self.remote_loading {
+                            let msg = if self.remote_err.is_empty() { "No YouTube playlists found.".to_string() } else { self.remote_err.clone() };
+                            ui.label(RichText::new(msg).size(12.5).color(th.dim));
+                        }
+                    } else {
+                        let ids = [0usize, 1, 2];
+                        let palettes: [(Color32, Color32, Color32); 3] = [
+                            (rgb(180, 20, 50), rgb(60, 8, 30), rgb(255, 90, 120)),
+                            (rgb(30, 60, 160), rgb(10, 20, 70), rgb(90, 140, 255)),
+                            (rgb(10, 120, 90), rgb(5, 40, 40), rgb(60, 210, 170)),
+                        ];
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = 18.0;
+                            for (slot, &idx) in ids.iter().enumerate() {
+                                if idx >= self.remote.len() { continue; }
+                                let (c1, c2, c3) = palettes[slot % palettes.len()];
+                                let t = &self.remote[idx];
+                                if collection_card(ui, th, &t.title, "YouTube playlist", None, c1, c2, c3, (content_w - 36.0) / 3.0).clicked() {
+                                    open_remote = Some(idx);
+                                }
+                            }
+                        });
+                        if self.remote.len() > 3 {
+                            ui.add_space(14.0);
+                            ui.label(RichText::new("More from YouTube").font(bold_id(15.0)).color(th.text));
+                            ui.add_space(6.0);
+                            let list = &self.remote;
+                            grid(ui, list.len() - 3, 200.0, |ui, j, w| {
+                                let i = j + 3;
+                                let (c1, c2) = PAL[i % PAL.len()];
+                                if collection_card(ui, th, &list[i].title, "YouTube playlist", None, c1, c2, c1, w).clicked() {
+                                    open_remote = Some(i);
+                                }
+                            });
+                        }
                     }
-                });
-                ui.add_space(8.0);
-                if self.remote.is_empty() {
-                    if !self.remote_loading {
-                        let msg = if self.remote_err.is_empty() { "No YouTube playlists found.".to_string() } else { self.remote_err.clone() };
-                        ui.label(RichText::new(msg).size(12.5).color(th.dim));
-                    }
+                    ui.add_space(22.0);
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new("On this device").font(bold_id(20.0)).color(th.text));
+                        if !self.cfg.playlists.is_empty() {
+                            ui.add_space(8.0);
+                            ui.label(RichText::new(format!("{}", self.cfg.playlists.len())).size(12.0).color(th.dim));
+                        }
+                    });
+                    ui.add_space(8.0);
                 } else {
-                    let n = self.remote.len();
-                    let list = &self.remote;
-                    grid(ui, n, 200.0, |ui, i, w| {
-                        let (c1, c2) = PAL[i % PAL.len()];
-                        if mix_card(ui, th, &list[i].title, "YouTube playlist", c1, c2, w).clicked() {
-                            open_remote = Some(i);
+                    ui.label(RichText::new("On this device").font(bold_id(20.0)).color(th.text));
+                    ui.add_space(8.0);
+                }
+
+                if self.cfg.playlists.is_empty() {
+                    let (rect, _) = ui.allocate_exact_size(Vec2::new(content_w, 220.0), Sense::hover());
+                    let p = ui.painter().clone();
+                    let c = rect.center();
+                    p.circle_filled(c + Vec2::new(0.0, -30.0), 52.0, th.accent.gamma_multiply(0.10));
+                    p.circle_stroke(c + Vec2::new(0.0, -30.0), 52.0, Stroke::new(1.5_f32, th.accent.gamma_multiply(0.30)));
+                    p.text(c + Vec2::new(0.0, -30.0), Align2::CENTER_CENTER, ic::PLAYLIST_PLAY, icon_font(40.0), th.accent);
+                    p.text(c + Vec2::new(0.0, 36.0), Align2::CENTER_CENTER, "No playlists yet", FontId::proportional(17.0), th.text);
+                    p.text(c + Vec2::new(0.0, 60.0), Align2::CENTER_CENTER, "Create one above or add songs with the + button on any track.", FontId::proportional(12.5), th.dim);
+                } else {
+                    grid(ui, self.cfg.playlists.len(), 210.0, |ui, i, w| {
+                        let pl = &self.cfg.playlists[i];
+                        if playlist_card(ui, th, pl, w).clicked() {
+                            open = Some(i);
                         }
                     });
                 }
-                ui.add_space(14.0);
-                ui.label(RichText::new("On this device").font(bold_id(18.0)).color(th.text));
-                ui.add_space(8.0);
+            });
+            if refresh {
+                self.remote_err.clear();
+                self.fetch_remote(ctx);
             }
-            if self.cfg.playlists.is_empty() {
-                ui.label(RichText::new("No local playlists yet. Create one above, then use the + button on any song.").size(12.5).color(th.dim));
+            if let Some(i) = open_remote {
+                self.open_remote(ctx, i);
+                return;
             }
-            ui.spacing_mut().item_spacing.y = 8.0;
-            for (i, p) in self.cfg.playlists.iter().enumerate() {
-                let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 72.0), Sense::click());
-                let k = anim_bool(ui, resp.id.with("h"), resp.hovered());
-                let press = anim_bool(ui, resp.id.with("p"), resp.is_pointer_button_down_on());
-                let pt = ui.painter().clone();
-                if k > 0.01 {
-                    soft_shadow(&pt, rect.shrink(4.0), 20.0, (60.0 * k) as u8, 3.0 + 3.0 * k, 14.0);
-                }
-                pt.rect_filled(rect, 20.0, lerp_col(th.card, th.card2, k));
-                if press > 0.01 {
-                    pt.rect_filled(rect, 20.0, th.text.gamma_multiply(0.05 * press));
-                }
-                let art = Rect::from_min_size(rect.min + Vec2::new(12.0, 12.0), Vec2::splat(48.0));
-                pt.rect_filled(art, 14.0, th.accent.gamma_multiply(0.20));
-                pt.text(art.center(), Align2::CENTER_CENTER, ic::PLAYLIST_PLAY, icon_font(24.0), th.accent);
-                pt.text(Pos2::new(art.right() + 16.0, rect.center().y - 9.0), Align2::LEFT_CENTER, &p.name,
-                        FontId::proportional(16.0), th.text);
-                pt.text(Pos2::new(art.right() + 16.0, rect.center().y + 11.0), Align2::LEFT_CENTER,
-                        format!("{} songs", p.tracks.len()), FontId::proportional(13.0), th.dim);
-                let ar = Rect::from_center_size(Pos2::new(rect.right() - 26.0, rect.center().y), Vec2::splat(32.0));
-                pt.text(ar.center(), Align2::CENTER_CENTER, ic::BACK, icon_font(18.0), th.dim);
-                ripple(ui, &resp, rect, 20.0, th.accent);
-                if resp.hovered() {
-                    ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-                }
-                if resp.clicked() {
-                    open = Some(i);
-                }
+            if let Some(i) = open {
+                self.view = View::Playlist(i);
             }
-        });
-        if refresh {
-            self.remote_err.clear();
-            self.fetch_remote(ctx);
-        }
-        if let Some(i) = open_remote {
-            self.open_remote(ctx, i);
-            return;
-        }
-        if let Some(i) = open {
-            self.view = View::Playlist(i);
-        }
     }
 
     fn page_playlist(&mut self, ui: &mut egui::Ui, i: usize) {

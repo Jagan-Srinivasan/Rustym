@@ -70,15 +70,13 @@ fn vinyl(ui: &mut egui::Ui, th: Theme, size: f32, playing: bool, levels: &[f32])
     let c = Pos2::new(rect.center().x, rect.top() + size / 2.0);
     let r = size / 2.0;
     let t = ui.ctx().input(|i| i.time) as f32;
-    let pulse = if playing { 0.5 + 0.5 * (t * 1.8).sin() } else { 0.0 };
-    p.circle_filled(c, r + 6.0 + 4.0 * pulse, th.accent.gamma_multiply(0.10 + 0.06 * pulse));
     p.circle_filled(c, r, Color32::from_rgb(20, 18, 22));
     for i in 1..7 {
         let rr = r * (0.30 + 0.64 * i as f32 / 7.0);
         p.circle_stroke(c, rr, Stroke::new(1.0_f32, Color32::from_white_alpha(10)));
     }
     p.circle_stroke(c, r - 1.0, Stroke::new(1.5_f32, th.accent.gamma_multiply(0.22)));
-    // Sheen wedge rotating while playing.
+    // Sheen wedge rotates while playing.
     let a0 = if playing { t * 0.9 } else { 0.6 };
     for k in 0..10 {
         let a = a0 + k as f32 * 0.05;
@@ -92,9 +90,9 @@ fn vinyl(ui: &mut egui::Ui, th: Theme, size: f32, playing: bool, levels: &[f32])
         );
     }
     // Accent label with a music note, plus the spindle.
-    p.circle_filled(c, r * 0.28, th.accent);
-    p.text(c, Align2::CENTER_CENTER, ic::NOTE, icon_font((r * 0.26).clamp(14.0, 44.0)), on_accent(th));
-    p.circle_filled(c, r * 0.04, Color32::from_rgb(20, 18, 22));
+    p.circle_filled(c, r * 0.30, th.accent);
+    p.text(Pos2::new(c.x, c.y - 1.0), Align2::CENTER_CENTER, ic::NOTE, icon_font((r * 0.30).clamp(12.0, 28.0)), on_accent(th));
+
 
     // Mini equaliser underneath: accent bars while playing, a calm dim wave when paused.
     let n = 32;
@@ -1538,7 +1536,7 @@ impl Rustym {
         // top bar and bottom player (small breathing margin only).
         let expanded_height = !self.cfg.show_visualiser;
         let wide_pane = show_lyrics_pane || show_vinyl_pane;
-        let (art_side, info_width, pane_width) =
+        let (art_side, info_width, _pane_width) =
             hero_widths(available, available_height, expanded_height, wide_pane);
         let inner_width = (available - 40.0).max(240.0);
         let card_content_height = if expanded_height { (available_height - 26.0).max(300.0) } else { 0.0 };
@@ -1567,6 +1565,8 @@ impl Rustym {
                     ui.set_min_height(card_min_height - 40.0);
                 }
                 ui.set_width(inner_width);
+                // Stable origin for absolute positioning of the vinyl player.
+                let card_origin = ui.min_rect().min;
 
                 // ---------- info column (shared by every layout) ----------
                 let info_column = |ui: &mut egui::Ui, s: &mut Self, col_h: f32| {
@@ -1662,6 +1662,9 @@ impl Rustym {
                 };
 
                 if wide_pane {
+                    // Fixed vinyl column so its position never shifts with the title.
+                    let vinyl_w = 260.0_f32;
+                    let info_width = (inner_width - art_side - 30.0 - vinyl_w).max(120.0);
                     // Hero: artwork | info | lyrics panel or vinyl player.
                     ui.horizontal_top(|ui| {
                         ui.allocate_ui_with_layout(Vec2::new(art_side, art_side), Layout::top_down(Align::Center), |ui| {
@@ -1669,38 +1672,36 @@ impl Rustym {
                             glow_art(ui, th, &t.id, art, playing);
                         });
                         ui.add_space(18.0);
-                        // Let the info column grow with wrapped titles so the
-                        // actions and status never spill out of the card.
-                        let info_h = if expanded_height { column_height } else { 0.0 };
+                        // Fixed height keeps the row from resizing with the title.
+                        let info_h = column_height;
                         ui.allocate_ui_with_layout(Vec2::new(info_width, info_h), Layout::top_down(Align::Min), |ui| {
                             info_column(ui, self, column_height);
                         });
-                        ui.add_space(12.0);
-                        ui.allocate_ui_with_layout(Vec2::new(pane_width, column_height), Layout::top_down(Align::Center), |ui| {
+                        // Anchor the vinyl (or lyrics) panel to the right side of the card,
+                        // independent of the song metadata.
+                        let vinyl_x = card_origin.x + inner_width - 260.0;
+                        let vinyl_rect = Rect::from_min_size(
+                            Pos2::new(vinyl_x, card_origin.y),
+                            Vec2::new(260.0, column_height),
+                        );
+                        ui.allocate_new_ui(UiBuilder::new().max_rect(vinyl_rect), |ui| {
                             if show_vinyl_pane {
-                                // Fixed vinyl: its size comes ONLY from the artwork
-                                // column size (art_side), which is stable while the
-                                // window is stable — never from the changing card
-                                // content or the visualiser toggle next to it. It is
-                                // anchored to the top of the pane, so it always sits
-                                // in exactly the same spot, and the clamp keeps the
-                                // disc + its mini equaliser inside the pane region.
-                                let vsize = (column_height - 92.0).min(pane_width).clamp(120.0, 420.0);
+                                let vsize = 240.0_f32;
                                 let disp = self.disp.clone();
                                 vinyl(ui, th, vsize, playing, &disp);
                             } else {
                                 egui::Frame::none().fill(th.panel).rounding(24.0)
                                     .inner_margin(Margin::same(16.0)).show(ui, |ui| {
-                                        ui.set_width(pane_width - 28.0);
+                                        ui.set_width(232.0);
                                         ui.set_min_height((column_height - 32.0).max(120.0));
                                         ui.add_space(2.0);
                                         egui::ScrollArea::vertical()
                                             .id_salt("now-playing-lyrics-panel")
                                             .max_height((column_height - 38.0).max(120.0))
-                                            .max_width(pane_width - 28.0)
+                                            .max_width(232.0)
                                             .auto_shrink([false, false])
                                             .show(ui, |ui| {
-                                                ui.set_width(pane_width - 32.0);
+                                                ui.set_width(228.0);
                                                 self.draw_lyrics(ui);
                                             });
                                     });
