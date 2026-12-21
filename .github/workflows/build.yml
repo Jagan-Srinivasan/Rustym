@@ -156,7 +156,7 @@ jobs:
   release:
     name: Attach to GitHub release
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [deb-rpm, arch, windows]
+    needs: [deb-rpm, arch]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -167,12 +167,6 @@ jobs:
         with:
           pattern: packages-*
           merge-multiple: true
-          path: dist
-
-      - name: Add Windows binary
-        uses: actions/download-artifact@v4
-        with:
-          name: rustym-windows
           path: dist
 
       # Publish the release with the packages attached. Two situations are
@@ -209,95 +203,3 @@ jobs:
             --json assets --jq '[.assets[].name]'
         env:
           GH_TOKEN: ${{ github.token }}
-
-
-  # ---------- Windows ----------
-  windows:
-    name: Build Windows binary
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Install Rust (stable)
-        run: |
-          rustup toolchain install stable --profile minimal
-          rustup default stable
-          rustc --version
-
-      - name: Download libmpv (shinchiro)
-        run: |
-          $dir = "$env:RUNNER_TEMP\mpv"
-          New-Item -ItemType Directory -Force -Path $dir | Out-Null
-          Set-Location $dir
-          gh release download --repo shinchiro/mpv-winbuild-cmake --pattern 'mpv-dev-x86_64-*.7z'
-          7z x -y (Get-ChildItem -Filter 'mpv-dev-x86_64-*.7z' | Select-Object -First 1).FullName
-          echo "MPV_LIBRARY_DIR=$dir" >> $env:GITHUB_ENV
-          echo "MPV_NO_PKG_CONFIG=1" >> $env:GITHUB_ENV
-          Get-ChildItem $dir
-        env:
-          GH_TOKEN: ${{ github.token }}
-
-      - name: Download runtime tools (yt-dlp, deno, mpv)
-        run: |
-          $dir = "$env:RUNNER_TEMP\tools"
-          New-Item -ItemType Directory -Force -Path $dir | Out-Null
-          Invoke-WebRequest -Uri "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe" -OutFile "$dir\yt-dlp.exe"
-          Invoke-WebRequest -Uri "https://github.com/denoland/deno/releases/latest/download/deno-x86_64-pc-windows-msvc.zip" -OutFile "$dir\deno.zip"
-          Expand-Archive -Path "$dir\deno.zip" -DestinationPath $dir -Force
-          Remove-Item "$dir\deno.zip"
-          Invoke-WebRequest -Uri "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip" -OutFile "$dir\ff.zip"
-          Expand-Archive -Path "$dir\ff.zip" -DestinationPath "$dir\ff" -Force
-          $ff = (Get-ChildItem -Path "$dir\ff" -Recurse -Filter ffmpeg.exe | Select-Object -First 1).FullName
-          Copy-Item $ff "$dir\ffmpeg.exe"
-          $mpv = "$dir\mpv"
-          New-Item -ItemType Directory -Force -Path $mpv | Out-Null
-          gh release download --repo shinchiro/mpv-winbuild-cmake --pattern 'mpv-x86_64-*.7z' --dir $mpv
-          7z x -y (Get-ChildItem -Path $mpv -Filter 'mpv-x86_64-*.7z' | Select-Object -First 1).FullName -o"$mpv"
-          Get-ChildItem $dir
-        env:
-          GH_TOKEN: ${{ github.token }}
-
-      # The C runtime is linked into rustym.exe (see .cargo/config.toml), so the
-      # zip runs on a clean Windows PC without installing anything first.
-      - name: Build (release)
-        run: cargo build --release --bin rustym --no-default-features --features mpris
-
-      - name: Package Windows zip
-        run: |
-          $out = "rustym-windows-x64"
-          New-Item -ItemType Directory -Force -Path $out | Out-Null
-          Copy-Item target\release\rustym.exe $out
-          Copy-Item "$env:RUNNER_TEMP\mpv\libmpv-2.dll" $out
-          Copy-Item "$env:RUNNER_TEMP\tools\yt-dlp.exe" $out
-          Copy-Item "$env:RUNNER_TEMP\tools\deno.exe" $out
-          Copy-Item "$env:RUNNER_TEMP\tools\mpv\mpv.exe" $out
-          Copy-Item "$env:RUNNER_TEMP\tools\mpv\mpv.com" $out
-          Copy-Item "$env:RUNNER_TEMP\tools\ffmpeg.exe" $out
-          Get-ChildItem $out
-          Compress-Archive -Path $out -DestinationPath "$out.zip" -Force
-          Get-ChildItem "$out.zip"
-
-      # One-click installer: bundles the exe, libmpv and the tools into one Setup file.
-      - name: Build installer (Inno Setup)
-        run: |
-          $ver = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"').Matches[0].Groups[1].Value
-          $iscc = @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe") |
-            Where-Object { Test-Path $_ } | Select-Object -First 1
-          if (-not $iscc) {
-            choco install innosetup -y --no-progress
-            $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
-          }
-          New-Item -ItemType Directory -Force -Path dist | Out-Null
-          $env:RUSTYM_VERSION = $ver
-          $env:RUSTYM_PAYLOAD = "$PWD\rustym-windows-x64"
-          $env:RUSTYM_OUTPUT = "$PWD\dist"
-          & $iscc "packaging\windows\rustym.iss"
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          Get-ChildItem dist
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: rustym-windows
-          path: |
-            rustym-windows-x64.zip
-            dist/Rustym-Setup-*.exe

@@ -1,6 +1,4 @@
 //! Rustym - simple, ad-free YouTube Music player (UI).
-// Release builds on Windows are normal windowed apps: no console window opens.
-#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod distro;
 mod engine;
@@ -761,7 +759,12 @@ fn account_avatar(ui: &mut egui::Ui, th: Theme, photo: &str, name: &str, size: f
 }
 
 fn greeting() -> String {
-    let h = engine::local_hour();
+    let h = std::process::Command::new("date")
+        .arg("+%H")
+        .output()
+        .ok()
+        .and_then(|o| String::from_utf8_lossy(&o.stdout).trim().parse::<u32>().ok())
+        .unwrap_or(12);
     let g = match h {
         5..=11 => "Good morning",
         12..=16 => "Good afternoon",
@@ -1140,7 +1143,7 @@ fn setup_fonts(ctx: &egui::Context) {
     use std::path::{Path, PathBuf};
     let mut fonts = FontDefinitions::default();
 
-    let mut dirs: Vec<&str> = vec![
+    let dirs = [
         "/usr/share/fonts/noto",
         "/usr/share/fonts/truetype/noto",
         "/usr/share/fonts/opentype/noto",
@@ -1154,19 +1157,10 @@ fn setup_fonts(ctx: &egui::Context) {
         "/usr/share/fonts/truetype",
         "/usr/share/fonts/opentype",
     ];
-    // Windows ships fonts for the Indic, Arabic, Thai and CJK scripts.
-    if cfg!(windows) {
-        dirs.push(r"C:\Windows\Fonts");
-    }
     // File-name stems, in priority order. Bengali first. (The heavy CJK
     // fallbacks are discovered below but only loaded when needed.)
     let stems = [
         "NotoSansBengali", "NotoSansBengaliUI",
-        // Windows: Devanagari, Bengali, Tamil, Telugu, Kannada, Malayalam,
-        // Gujarati, Gurmukhi, Odia and Sinhala.
-        "Nirmala",
-        "LeelawUI", "LeelaUIb", // Windows: Thai
-        "tahoma", "arial", // Windows: Arabic, Hebrew, Thai, Greek, Cyrillic
         "NotoSansDevanagari", "NotoSansTamil", "NotoSansTelugu", "NotoSansKannada",
         "NotoSansMalayalam", "NotoSansGujarati", "NotoSansGurmukhi", "NotoSansOriya",
         "NotoSansSinhala", "NotoSansArabic", "NotoSansThai",
@@ -1178,8 +1172,8 @@ fn setup_fonts(ctx: &egui::Context) {
         }
     };
     for stem in stems {
-        for &d in &dirs {
-            for ext in ["-Regular.ttf", "-Regular.otf", "[wdth,wght].ttf", "-VF.ttf", ".ttf", ".ttc", "-Regular.ttc"] {
+        for d in dirs {
+            for ext in ["-Regular.ttf", "-Regular.otf", "[wdth,wght].ttf", "-VF.ttf", ".ttf", "-Regular.ttc"] {
                 push(Path::new(d).join(format!("{stem}{ext}")), &mut found);
             }
         }
@@ -1195,46 +1189,37 @@ fn setup_fonts(ctx: &egui::Context) {
         }
     };
     for stem in ["NotoSansCJK-Regular", "NotoSansCJKjp-Regular"] {
-        for &d in &dirs {
+        for d in dirs {
             for ext in ["-Regular.ttc", ".ttc", ".ttf", ".otf", "-Regular.otf"] {
                 push_cjk(Path::new(d).join(format!("{stem}{ext}")), &mut cjk);
             }
         }
     }
-    // Windows CJK fonts: Chinese, Japanese and Korean. Loaded lazily like Noto CJK.
-    if cfg!(windows) {
-        for file in ["msyh.ttc", "YuGothR.ttc", "malgun.ttf"] {
-            push_cjk(Path::new(r"C:\Windows\Fonts").join(file), &mut cjk);
-        }
-    }
-    // Fontconfig is Linux-only; Windows uses the system font folder above.
-    if cfg!(not(windows)) {
-        for query in [
-            ":lang=bn", ":lang=hi", ":lang=ta", ":lang=te", ":lang=kn", ":lang=ml",
-            ":lang=gu", ":lang=pa", ":lang=or", ":lang=si", ":lang=ar", ":lang=th",
-        ] {
-            if let Ok(out) = std::process::Command::new("fc-match")
-                .args(["-f", "%{file}", query])
-                .output()
-            {
-                if out.status.success() {
-                    let f = String::from_utf8_lossy(&out.stdout).trim().to_string();
-                    if !f.is_empty() {
-                        push(PathBuf::from(f), &mut found);
-                    }
-                }
-            }
-        }
-        // A CJK font for the lazy loader, even when the stems above did not match.
+    for query in [
+        ":lang=bn", ":lang=hi", ":lang=ta", ":lang=te", ":lang=kn", ":lang=ml",
+        ":lang=gu", ":lang=pa", ":lang=or", ":lang=si", ":lang=ar", ":lang=th",
+    ] {
         if let Ok(out) = std::process::Command::new("fc-match")
-            .args(["-f", "%{file}", ":lang=ja"])
+            .args(["-f", "%{file}", query])
             .output()
         {
             if out.status.success() {
                 let f = String::from_utf8_lossy(&out.stdout).trim().to_string();
                 if !f.is_empty() {
-                    push_cjk(PathBuf::from(f), &mut cjk);
+                    push(PathBuf::from(f), &mut found);
                 }
+            }
+        }
+    }
+    // A CJK font for the lazy loader, even when the stems above did not match.
+    if let Ok(out) = std::process::Command::new("fc-match")
+        .args(["-f", "%{file}", ":lang=ja"])
+        .output()
+    {
+        if out.status.success() {
+            let f = String::from_utf8_lossy(&out.stdout).trim().to_string();
+            if !f.is_empty() {
+                push_cjk(PathBuf::from(f), &mut cjk);
             }
         }
     }
@@ -1612,33 +1597,7 @@ fn draw_tracks(ui: &mut egui::Ui, th: Theme, tracks: &[Track], cur: Option<&str>
     act
 }
 
-// Windows: a small launcher in the user's Startup folder.
-#[cfg(windows)]
-fn set_desktop_autostart(enabled: bool) -> std::io::Result<()> {
-    let dir = std::env::var_os("APPDATA")
-        .map(std::path::PathBuf::from)
-        .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::NotFound, "APPDATA is not set"))?
-        .join("Microsoft")
-        .join("Windows")
-        .join("Start Menu")
-        .join("Programs")
-        .join("Startup");
-    let file = dir.join("rustym.cmd");
-    if enabled {
-        std::fs::create_dir_all(&dir)?;
-        let exe = std::env::current_exe()?;
-        std::fs::write(
-            file,
-            format!("@echo off\r\nstart \"\" \"{}\"\r\n", exe.to_string_lossy()),
-        )?;
-    } else if file.exists() {
-        std::fs::remove_file(file)?;
-    }
-    Ok(())
-}
-
 // Create/remove a standard XDG autostart entry for Linux desktop sessions.
-#[cfg(not(windows))]
 fn set_desktop_autostart(enabled: bool) -> std::io::Result<()> {
     let base = match std::env::var_os("XDG_CONFIG_HOME").filter(|v| !v.is_empty()) {
         Some(v) => std::path::PathBuf::from(v),
@@ -1778,16 +1737,6 @@ impl Rustym {
         setup_fonts(&cc.egui_ctx);
         apply_theme(&cc.egui_ctx, &theme);
         cc.egui_ctx.set_zoom_factor((cfg.ui_scale / 100.0).clamp(0.80, 1.25));
-
-        #[cfg(windows)]
-        {
-            use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-            if let Ok(h) = cc.window_handle() {
-                if let RawWindowHandle::Win32(w) = h.as_raw() {
-                    engine::set_hwnd(w.hwnd.get() as *mut std::ffi::c_void);
-                }
-            }
-        }
 
         let c2 = cc.egui_ctx.clone();
         let repaint: Repaint = Arc::new(move || c2.request_repaint());
@@ -3886,22 +3835,13 @@ impl Rustym {
                 ui.add_space(12.0);
                 ui.horizontal(|ui| {
                     ui.label(RichText::new("Interface scale").size(13.5).color(th.dim2));
-                    let resp = ui.add_sized([260.0, 26.0], egui::Slider::new(&mut self.cfg.ui_scale, 80.0..=125.0).suffix("%").show_value(true));
-                    if resp.changed() {
-                        self.cfg.ui_scale_custom = true;
-                        self.cfg.save();
-                    }
+                    ui.add_sized([260.0, 26.0], egui::Slider::new(&mut self.cfg.ui_scale, 80.0..=125.0).suffix("%").show_value(true));
                     ui.label(RichText::new("Ctrl + +  /  Ctrl + −  /  Ctrl + 0").size(11.5).color(th.dim));
+                    if ui.input(|i| i.pointer.any_released()) || ui.ctx().input(|i| i.time) as i64 != 0 {
+                        // saved on release below
+                    }
+                    ctx.request_repaint();
                 });
-                let scale_note = if self.cfg.ui_scale_custom {
-                    "Custom scale. Reset with Ctrl + 0 to a fixed 100%.".to_string()
-                } else {
-                    format!(
-                        "Automatic: follows the display scale ({}%).",
-                        (ctx.native_pixels_per_point().unwrap_or(1.0) * 100.0).round()
-                    )
-                };
-                ui.label(RichText::new(scale_note).size(11.5).color(th.dim));
                 if ui.input(|i| i.pointer.any_released()) {
                     self.cfg.save();
                 }
@@ -4078,7 +4018,7 @@ impl Rustym {
                 }
                 ui.add_space(6.0);
                 ui.label(
-                    RichText::new("Installs the newest yt-dlp and deno into Rustym's own tools folder (~/.local/bin on Linux, %APPDATA%\\rustym\\bin on Windows) — no root needed. They take priority over the system copies.")
+                    RichText::new("Installs the newest yt-dlp and deno into ~/.local/bin — no root needed, works on any distro (Arch, Debian/Ubuntu, Fedora). They take priority over the system copies.")
                         .size(11.5)
                         .color(th.dim),
                 );
@@ -4424,16 +4364,6 @@ impl eframe::App for Rustym {
             self.viz = None;
         }
 
-        // Follow the display's DPI scaling until the user picks a scale by hand.
-        if !self.cfg.ui_scale_custom {
-            if let Some(native) = ctx.native_pixels_per_point() {
-                let want = auto_ui_scale(native);
-                if (want - self.cfg.ui_scale).abs() > 0.01 {
-                    self.cfg.ui_scale = want;
-                    self.cfg.save();
-                }
-            }
-        }
         // Apply the saved interface preferences before laying out this frame.
         ctx.set_zoom_factor((self.cfg.ui_scale / 100.0).clamp(0.80, 1.25));
         ctx.style_mut(|style| {
@@ -4549,26 +4479,16 @@ fn run_gui() -> ! {
 /// Desktop launchers do not always put ~/.local/bin (pip / yt-dlp release binary) or ~/.deno/bin
 /// on PATH, even though a terminal does. Add them so mpv can always find yt-dlp and deno.
 fn extend_path() {
-    let home = engine::home_dir();
+    let Some(home) = std::env::var_os("HOME").map(std::path::PathBuf::from) else { return };
     // Managed copies of yt-dlp / deno win over the distro's, which is often
     // years old and gets 403s from YouTube: first the user-updated ones in
-    // ~/.local/bin (Windows: %APPDATA%\rustym\bin), then the copies bundled
-    // into the packages at /usr/lib/rustym and the folder of the executable
-    // itself (Windows ships libmpv-2.dll and the tools there). Every child
-    // process inherits this, including mpv.
+    // ~/.local/bin (Settings > Dependencies), then the copies bundled into the
+    // packages at /usr/lib/rustym. Every child process inherits this, including
+    // mpv's ytdl_hook script that resolves the stream URLs.
     let mut dirs: Vec<std::path::PathBuf> = Vec::new();
-    let managed = engine::managed_bin_dir();
-    if managed.is_dir() {
-        dirs.push(managed);
-    }
     for extra in [home.join(".local/bin"), "/usr/lib/rustym".into()] {
-        if extra.is_dir() && !dirs.contains(&extra) {
+        if extra.is_dir() {
             dirs.push(extra);
-        }
-    }
-    if let Some(dir) = std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.to_path_buf())) {
-        if dir.is_dir() && !dirs.contains(&dir) {
-            dirs.push(dir);
         }
     }
     dirs.extend(std::env::var_os("PATH").map(|p| std::env::split_paths(&p).collect::<Vec<_>>()).unwrap_or_default());
@@ -4582,20 +4502,7 @@ fn extend_path() {
     }
 }
 
-// Release builds on Windows have no console. Attach to the calling terminal when
-// options are given so `rustym --version`, `--help` and the control commands print.
-#[cfg(windows)]
-extern "system" {
-    fn AttachConsole(process_id: u32) -> i32;
-}
-
 fn main() {
-    #[cfg(all(windows, not(debug_assertions)))]
-    if std::env::args_os().len() > 1 {
-        unsafe {
-            AttachConsole(u32::MAX);
-        }
-    }
     extend_path();
     let mut start_hidden = false;
     let mut gui_mode = false;
@@ -4649,13 +4556,6 @@ fn main() {
     }));
     log(0, "app", format!("Rustym {} starting", env!("CARGO_PKG_VERSION")));
 
-    // Windows runs the UI and engine in one process (no tray/background split).
-    #[cfg(target_os = "windows")]
-    {
-        run_gui();
-        return;
-    }
-
     // ----- background process: engine + tray + media keys + control socket; windows are child processes -----
     let cfg = Config::load();
     // "Start minimised": a cold start stays in the background with just the
@@ -4677,9 +4577,7 @@ fn main() {
     let _ = cmd.send(Cmd::SetFx(cfg.fx.clone()));
     let win = Arc::new(WinCtl::new());
     mpris::spawn(cmd.clone(), shared.clone(), win.clone());
-    #[cfg(target_os = "linux")]
     spawn_tray(cmd.clone(), win.clone());
-    #[cfg(target_os = "linux")]
     listen_instance(win.clone(), cmd.clone(), shared);
 
     let started = Instant::now();

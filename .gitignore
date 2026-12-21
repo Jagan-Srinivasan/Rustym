@@ -9,6 +9,3 @@ __pycache__/
 
 # Downloaded by CI, never committed
 packaging/bundled/
-
-# Local Windows payload folder
-rustym-windows-x64/

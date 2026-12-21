@@ -510,7 +510,6 @@ impl Rustym {
             )
         });
         if zoom.0 || zoom.1 || zoom.2 {
-            self.cfg.ui_scale_custom = true;
             let before = self.cfg.ui_scale;
             let new = if zoom.2 {
                 100.0

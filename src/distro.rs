@@ -62,9 +62,6 @@ pub fn family() -> Family {
 
 /// Human-readable distribution name for the diagnostics log.
 pub fn pretty_name() -> String {
-    if cfg!(windows) {
-        return format!("Windows ({})", std::env::consts::ARCH);
-    }
     let t = read_os_release();
     let n = field(&t, "PRETTY_NAME");
     if n.is_empty() { "unknown distribution".into() } else { n }
@@ -100,32 +97,8 @@ fn installer(f: Family) -> &'static str {
     }
 }
 
-/// Windows: no package manager commands; point to the in-app updater.
-#[cfg(windows)]
-pub fn install_hint(pkgs: &[Pkg]) -> String {
-    use Pkg::*;
-    let mut names: Vec<&str> = Vec::new();
-    for p in pkgs {
-        let n = match p {
-            Mpv => "mpv (libmpv-2.dll next to rustym.exe)",
-            YtDlp => "yt-dlp.exe",
-            Deno => "deno.exe",
-            Ffmpeg => "ffmpeg.exe",
-            Pulse => "system audio capture",
-            Webkit => "WebView2",
-            Coreutils => "Windows system tools",
-        };
-        names.push(n);
-    }
-    format!(
-        "install {} for Windows, or use Settings > Dependencies > Update yt-dlp & deno",
-        names.join(", ")
-    )
-}
-
 /// A copy-paste command that installs `pkgs`, or a generic sentence when the distribution is
 /// unknown. yt-dlp and deno get a note where the distro package is missing or usually stale.
-#[cfg(not(windows))]
 pub fn install_hint(pkgs: &[Pkg]) -> String {
     let f = family();
     let mut names: Vec<&str> = Vec::new();
@@ -189,20 +162,10 @@ pub fn missing_lib_hint() -> String {
 
 /// Desktop environment (for the diagnostics log and tray advice).
 pub fn desktop() -> String {
-    if cfg!(windows) {
-        return "Windows Explorer".into();
-    }
     std::env::var("XDG_CURRENT_DESKTOP").or_else(|_| std::env::var("DESKTOP_SESSION")).unwrap_or_else(|_| "unknown".into())
 }
 
-/// Windows has no system tray support in this build.
-#[cfg(windows)]
-pub fn tray_advice() -> &'static str {
-    ""
-}
-
 /// Tray advice for the current desktop.
-#[cfg(not(windows))]
 pub fn tray_advice() -> &'static str {
     let d = desktop().to_lowercase();
     if d.contains("gnome") || d.contains("unity") || d.contains("ubuntu") {
