@@ -86,12 +86,22 @@ pub struct Track {
     pub set_id: String,
     /// Path of a local file (empty for YouTube tracks).
     pub local: String,
+    /// Thumbnail URL (YouTube/Google image URL, or empty -> derived from id).
+    #[serde(default)]
+    pub thumb: String,
     /// Added by dynamic shuffle from the queue's playlist radio (not one of the playlist's own rows).
     #[serde(default)]
     pub suggested: bool,
     /// Added by autoplay radio behind the end of the queue.
     #[serde(default)]
     pub autoplay: bool,
+}
+
+impl Track {
+    /// Best available thumbnail source: the stored URL, or the video id.
+    pub fn thumb_src(&self) -> &str {
+        if self.thumb.is_empty() { &self.id } else { &self.thumb }
+    }
 }
 
 #[derive(Clone, Serialize, Deserialize)]

@@ -48,6 +48,7 @@ impl Card {
             id: self.id.clone(),
             title: self.title.clone(),
             artist: artist_from_plain(&self.sub),
+            thumb: self.thumb.clone(),
             ..Default::default()
         })
     }
@@ -625,6 +626,7 @@ fn track_from_row(r: &Value) -> Option<Track> {
         album_id: meta.album_id,
         set_id,
         local: String::new(),
+        thumb: thumb_of(r),
         suggested: false,
         autoplay: false,
     })
@@ -1133,6 +1135,7 @@ fn next_panel(video_id: &str, playlist_id: &str) -> Result<Vec<Track>, String> {
             album_id: meta.album_id,
             set_id: String::new(),
             local: String::new(),
+            thumb: thumb_of(p),
             suggested: false,
             autoplay: false,
         });

@@ -15,7 +15,7 @@ fn fmt_hms(secs: f64) -> String {
 }
 
 /// Artwork with a soft, breathing accent halo behind it while playing.
-fn glow_art(ui: &mut egui::Ui, th: Theme, id: &str, art: Rect, playing: bool) {
+fn glow_art(ui: &mut egui::Ui, th: Theme, src: &str, art: Rect, playing: bool) {
     let t = ui.input(|i| i.time) as f32;
     let pulse = if playing { 0.5 + 0.5 * (t * 1.6).sin() } else { 0.0 };
     let p = ui.painter();
@@ -25,7 +25,7 @@ fn glow_art(ui: &mut egui::Ui, th: Theme, id: &str, art: Rect, playing: bool) {
         let a = 0.11 - i as f32 * 0.022 + 0.03 * pulse;
         p.rect_filled(art.expand(grow), 24.0 + grow, th.accent.gamma_multiply(a.max(0.012)));
     }
-    thumb(ui, id, art, 24.0);
+    thumb(ui, src, art, 24.0);
 }
 
 /// Filled accent pill for Play all (the hero action button), with a play icon.
@@ -848,7 +848,7 @@ impl Rustym {
                             p.rect_filled(shape, 16.0, th.card.gamma_multiply(k));
                         }
                         let img = Rect::from_min_size(shape.min + Vec2::new(8.0, 8.0), Vec2::splat(42.0));
-                        thumb(ui, &t.id, img, 12.0);
+                        thumb(ui, t.thumb_src(), img, 12.0);
                         let p = ui.painter().clone();
                         let clip = Rect::from_min_max(Pos2::new(img.right() + 10.0, rect.top()), Pos2::new(rect.right() - 108.0, rect.bottom()));
                         let pc = p.with_clip_rect(clip);
@@ -1669,7 +1669,7 @@ impl Rustym {
                     ui.horizontal_top(|ui| {
                         ui.allocate_ui_with_layout(Vec2::new(art_side, art_side), Layout::top_down(Align::Center), |ui| {
                             let (art, _) = ui.allocate_exact_size(Vec2::splat(art_side), Sense::hover());
-                            glow_art(ui, th, &t.id, art, playing);
+                            glow_art(ui, th, t.thumb_src(), art, playing);
                         });
                         ui.add_space(18.0);
                         // Fixed height keeps the row from resizing with the title.
@@ -1714,7 +1714,7 @@ impl Rustym {
                     ui.horizontal_top(|ui| {
                         ui.allocate_ui_with_layout(Vec2::new(art_side, art_side), Layout::top_down(Align::Center), |ui| {
                             let (art, _) = ui.allocate_exact_size(Vec2::splat(art_side), Sense::hover());
-                            glow_art(ui, th, &t.id, art, playing);
+                            glow_art(ui, th, t.thumb_src(), art, playing);
                         });
                         ui.add_space(18.0);
                         let info_h = if expanded_height { art_side } else { 0.0 };

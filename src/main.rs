@@ -582,7 +582,7 @@ fn track_card(ui: &mut egui::Ui, th: Theme, t: &Track, w: f32) -> egui::Response
     }
     p.rect_filled(rect, 20.0, lerp_col(th.card, th.card2, k));
     let img = Rect::from_min_size(rect.min + Vec2::splat(pad), Vec2::splat(side));
-    thumb(ui, &t.id, img, 16.0);
+    thumb(ui, t.thumb_src(), img, 16.0);
     let p = ui.painter().clone();
     if k > 0.01 {
         p.rect_filled(img, 16.0, Color32::from_black_alpha((50.0 * k) as u8));
@@ -697,7 +697,7 @@ fn playlist_card(ui: &mut egui::Ui, th: Theme, p: &Playlist, w: f32) -> egui::Re
         rounded_gradient(&painter, art, 16.0, th.accent.gamma_multiply(0.30), th.card2);
         painter.text(art.center(), Align2::CENTER_CENTER, ic::PLAYLIST_PLAY, icon_font(art_side * 0.32), th.accent);
     } else if tracks.len() == 1 {
-        thumb(ui, &tracks[0].id, art, 16.0);
+        thumb(ui, tracks[0].thumb_src(), art, 16.0);
     } else {
         // 2x2 collage of the first four tracks
         let half = (art_side / 2.0).floor();
@@ -710,7 +710,7 @@ fn playlist_card(ui: &mut egui::Ui, th: Theme, p: &Playlist, w: f32) -> egui::Re
                 art.min + Vec2::new(col as f32 * half + gap * 0.5, row as f32 * half + gap * 0.5),
                 Vec2::splat(cell),
             );
-            thumb(ui, &t.id, cell_rect, 6.0);
+            thumb(ui, t.thumb_src(), cell_rect, 6.0);
         }
         if tracks.len() > 4 {
             let p = ui.painter().clone();
@@ -804,32 +804,87 @@ fn fmt_time(secs: f64) -> String {
     format!("{}:{:02}", s / 60, s % 60)
 }
 
-fn thumb(ui: &egui::Ui, id: &str, rect: Rect, radius: f32) {
-    if id.starts_with("local:") {
+fn thumb(ui: &egui::Ui, source: &str, rect: Rect, radius: f32) {
+    let side = rect.width().max(rect.height());
+    let px = side as u32;
+
+    // Local files: just show a placeholder.
+    if source.starts_with("local:") {
         ui.painter().rect_filled(rect, radius, ui.visuals().extreme_bg_color);
         ui.painter().text(rect.center(), Align2::CENTER_CENTER, "FILE", FontId::proportional(11.0), ui.visuals().weak_text_color());
         return;
     }
-    // YouTube video thumbnails are 16:9. Crop the left/right edges so the
-    // poster artwork fills this square tile instead of letterboxing/stretching.
-    // Size-appropriate variant: mqdefault (320x180, always exists) for small
-    // tiles and rows, maxresdefault only for the large Now Playing artwork.
-    // Together with the bounded image loader this keeps decoded thumbnails
-    // tiny; maxres was 1280x720 (~3.7 MB decoded) per tile and stayed cached
-    // forever.
-    let side = rect.width().max(rect.height());
-    // Size-appropriate variant: mqdefault (320x180, always exists) for small
-    // tiles and rows, maxresdefault for anything bigger so square tiles stay
-    // sharp (mq's 180 px height would need upscaling above ~200 px). Together
-    // with the bounded cover-aware image loader this keeps decoded thumbnails
-    // tiny; maxres was 1280x720 (~3.7 MB decoded) per tile and stayed cached
-    // forever before.
-    let variant = if side <= 200.0 { "mqdefault.jpg" } else { "maxresdefault.jpg" };
-    egui::Image::new(ImageSource::Uri(format!("https://i.ytimg.com/vi/{id}/{variant}").into()))
-        .uv(Rect::from_min_max(Pos2::new(0.21875, 0.0), Pos2::new(0.78125, 1.0)))
+
+    // Limusic-style thumbnail handling: rewrite Google image URLs to the size
+    // the slot actually renders, and prefer maxresdefault for large i.ytimg
+    // video thumbs.
+    let (url, crop) = if source.starts_with("http") {
+        // i.ytimg.com video thumbnail: prefer the 1280x720 file for large slots.
+        let vid = source
+            .strip_prefix("https://i.ytimg.com/vi/")
+            .or_else(|| source.strip_prefix("http://i.ytimg.com/vi/"))
+            .and_then(|r| r.split('/').next())
+            .filter(|id| id.len() == 11);
+        if let Some(v) = vid {
+            if px >= 720 {
+                (format!("https://i.ytimg.com/vi/{v}/maxresdefault.jpg"), true)
+            } else if px <= 200 {
+                (format!("https://i.ytimg.com/vi/{v}/mqdefault.jpg"), true)
+            } else {
+                (format!("https://i.ytimg.com/vi/{v}/hqdefault.jpg"), true)
+            }
+        } else {
+            // googleusercontent-style URLs carry the size in the URL; rewrite it.
+            let rewritten = rewrite_thumb_size(source, px.max(1));
+            let is_ytimg = rewritten.contains("i.ytimg.com");
+            (rewritten, is_ytimg)
+        }
+    } else {
+        // Treat as a YouTube video id.
+        let variant = if px <= 200 { "mqdefault.jpg" } else if px >= 720 { "maxresdefault.jpg" } else { "hqdefault.jpg" };
+        (format!("https://i.ytimg.com/vi/{source}/{variant}"), true)
+    };
+
+    let uv = if crop {
+        Rect::from_min_max(Pos2::new(0.21875, 0.0), Pos2::new(0.78125, 1.0))
+    } else {
+        Rect::from_min_max(Pos2::new(0.0, 0.0), Pos2::new(1.0, 1.0))
+    };
+    egui::Image::new(ImageSource::Uri(url.into()))
+        .uv(uv)
         .fit_to_exact_size(rect.size())
         .rounding(radius)
         .paint_at(ui, rect);
+}
+
+fn rewrite_thumb_size(url: &str, px: u32) -> String {
+    let mut out = String::with_capacity(url.len());
+    let b = url.as_bytes();
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'=' && i + 1 < b.len() {
+            if b[i + 1] == b'w' && i + 2 < b.len() && b[i + 2].is_ascii_digit() {
+                let mut j = i + 2;
+                while j < b.len() && b[j].is_ascii_digit() { j += 1; }
+                if j < b.len() && b[j] == b'-' && j + 2 < b.len() && b[j + 1] == b'h' && b[j + 2].is_ascii_digit() {
+                    let mut k = j + 2;
+                    while k < b.len() && b[k].is_ascii_digit() { k += 1; }
+                    out.push_str(&format!("=w{px}-h{px}"));
+                    i = k;
+                    continue;
+                }
+            } else if b[i + 1] == b's' && i + 2 < b.len() && b[i + 2].is_ascii_digit() {
+                let mut j = i + 2;
+                while j < b.len() && b[j].is_ascii_digit() { j += 1; }
+                out.push_str(&format!("=s{px}"));
+                i = j;
+                continue;
+            }
+        }
+        out.push(b[i] as char);
+        i += 1;
+    }
+    out
 }
 
 /// Round icon button with a Material state layer. `circle` draws a filled accent FAB.
@@ -1436,7 +1491,7 @@ fn track_row(
             p.rect_filled(shape, 18.0, th.text.gamma_multiply(0.05 * press));
         }
         let img = Rect::from_min_size(shape.min + Vec2::new(10.0, 8.0), Vec2::splat(48.0));
-        thumb(ui, &t.id, img, 14.0);
+        thumb(ui, t.thumb_src(), img, 14.0);
         let tx = img.right() + 14.0;
         let clip = Rect::from_min_max(Pos2::new(tx, rect.top()), Pos2::new(rect.right() - 150.0, rect.bottom()));
         let pc = p.with_clip_rect(clip);
@@ -2640,7 +2695,7 @@ impl Rustym {
                         if show_art {
                             let (r, rr) = ui.allocate_exact_size(Vec2::splat(art_s), Sense::click());
                             let k = anim_bool(ui, rr.id.with("h"), rr.hovered());
-                            thumb(ui, &t.id, r, 16.0);
+                            thumb(ui, t.thumb_src(), r, 16.0);
                             if k > 0.01 {
                                 let p = ui.painter();
                                 p.rect_filled(r, 16.0, Color32::from_black_alpha((80.0 * k) as u8));
