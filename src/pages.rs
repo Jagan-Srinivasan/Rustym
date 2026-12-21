@@ -1663,7 +1663,7 @@ impl Rustym {
 
                 if wide_pane {
                     // Fixed vinyl column so its position never shifts with the title.
-                    let vinyl_w = 260.0_f32;
+                    let vinyl_w = 320.0_f32;
                     let info_width = (inner_width - art_side - 30.0 - vinyl_w).max(120.0);
                     // Hero: artwork | info | lyrics panel or vinyl player.
                     ui.horizontal_top(|ui| {
@@ -1680,10 +1680,10 @@ impl Rustym {
                     }); // close horizontal_top: vinyl/lyrics must not be in the flow
                     // Anchor the vinyl (or lyrics) panel to the right side of the card,
                     // independent of the song metadata.
-                    let vinyl_x = card_origin.x + inner_width - 260.0;
+                    let vinyl_x = card_origin.x + inner_width - 320.0;
                     let vinyl_rect = Rect::from_min_size(
                         Pos2::new(vinyl_x, card_origin.y),
-                        Vec2::new(260.0, column_height),
+                        Vec2::new(320.0, column_height),
                     );
                     ui.allocate_new_ui(UiBuilder::new().max_rect(vinyl_rect), |ui| {
                             if show_vinyl_pane {
@@ -1693,16 +1693,16 @@ impl Rustym {
                             } else {
                                 egui::Frame::none().fill(th.panel).rounding(24.0)
                                     .inner_margin(Margin::same(16.0)).show(ui, |ui| {
-                                        ui.set_width(232.0);
+                                        ui.set_width(292.0);
                                         ui.set_min_height((column_height - 32.0).max(120.0));
                                         ui.add_space(2.0);
                                         egui::ScrollArea::vertical()
                                             .id_salt("now-playing-lyrics-panel")
                                             .max_height((column_height - 38.0).max(120.0))
-                                            .max_width(232.0)
+                                            .max_width(292.0)
                                             .auto_shrink([false, false])
                                             .show(ui, |ui| {
-                                                ui.set_width(228.0);
+                                                ui.set_width(288.0);
                                                 self.draw_lyrics(ui);
                                             });
                                     });
@@ -1917,7 +1917,7 @@ fn hero_widths(available: f32, available_height: f32, expanded_height: bool, wid
     if wide_pane {
         // Reserve a fixed right pane (vinyl / lyrics) of 260 px so it never
         // overflows the card; shrink the artwork first to keep the info column.
-        const PANE_W: f32 = 260.0;
+        const PANE_W: f32 = 320.0;
         art_side = art_side.min((inner_width - WIDE_GAP - INFO_FLOOR - PANE_W).max(150.0));
         let free = (inner_width - art_side - WIDE_GAP).max(0.0);
         let info = (free - PANE_W).min(340.0).max(INFO_FLOOR.min(free));
