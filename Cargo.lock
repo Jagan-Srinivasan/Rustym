@@ -3791,6 +3791,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "rsmpv"
+version = "0.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "dc4c15895df5c1bd4a16283ebdb9d1edfe0a08d6b4b9ce9d7cfa42430c377d99"
+dependencies = [
+ "rsmpv-sys",
+]
+
+[[package]]
+name = "rsmpv-sys"
+version = "0.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "dd7d3d6bf8c3f290a357ef8782b7fd9ce6aa841ceb8a63da239f49e4dc5efc37"
+dependencies = [
+ "pkg-config",
+]
+
+[[package]]
 name = "rustc-hash"
 version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3888,6 +3906,7 @@ dependencies = [
  "ksni",
  "libc",
  "rand 0.8.8",
+ "rsmpv",
  "serde",
  "serde_json",
  "sha1",

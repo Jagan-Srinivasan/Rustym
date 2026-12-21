@@ -3,7 +3,8 @@
 
 use serde::{Deserialize, Serialize};
 use rand::seq::SliceRandom;
-use serde_json::{json, Value};
+use serde_json::Value;
+use rsmpv::Mpv;
 use std::{
     collections::HashMap,
     io::{BufRead, BufReader, Read, Write},
@@ -1169,67 +1170,7 @@ pub fn wait_for_login(cancel: &AtomicBool, progress: &dyn Fn(String)) -> Result<
 
 // ---------------- mpv ----------------
 
-/// One persistent connection to mpv's JSON IPC socket (no reconnecting for every property read).
-struct Ipc {
-    w: UnixStream,
-    r: BufReader<UnixStream>,
-    id: u64,
-}
-
-impl Ipc {
-    fn connect() -> Option<Ipc> {
-        let w = UnixStream::connect(sock()).ok()?;
-        w.set_write_timeout(Some(Duration::from_millis(500))).ok()?;
-        let rs = w.try_clone().ok()?;
-        rs.set_read_timeout(Some(Duration::from_millis(500))).ok()?;
-        Some(Ipc { w, r: BufReader::new(rs), id: 100 })
-    }
-
-    fn cmd(&mut self, cmd: Value) -> Option<Value> {
-        self.id += 1;
-        let id = self.id;
-        let req = json!({ "command": cmd, "request_id": id });
-        writeln!(self.w, "{req}").ok()?;
-        let mut line = String::new();
-        for _ in 0..300 {
-            line.clear();
-            match self.r.read_line(&mut line) {
-                Ok(0) => return None,
-                Ok(_) => {}
-                Err(_) => return None,
-            }
-            if let Ok(v) = serde_json::from_str::<Value>(&line) {
-                if v["request_id"].as_u64() == Some(id) {
-                    return Some(v);
-                }
-            }
-        }
-        None
-    }
-
-    fn get(&mut self, prop: &str) -> Option<Value> {
-        let v = self.cmd(json!(["get_property", prop]))?;
-        if v["error"] == "success" {
-            Some(v["data"].clone())
-        } else {
-            None
-        }
-    }
-
-    fn f64(&mut self, prop: &str) -> Option<f64> {
-        self.get(prop)?.as_f64()
-    }
-
-    fn bool(&mut self, prop: &str) -> Option<bool> {
-        self.get(prop)?.as_bool()
-    }
-
-    fn set(&mut self, prop: &str, val: Value) -> bool {
-        self.cmd(json!(["set_property", prop, val])).map_or(false, |v| v["error"] == "success")
-    }
-}
-
-// ---------------- playback engine (own thread, keeps running when window is hidden) ----------------
+/// ---------------- playback engine (own thread, keeps running when window is hidden) ----------------
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize, Default)]
 pub enum Repeat {
@@ -1506,8 +1447,8 @@ struct Engine {
     /// Original order while shuffle is on.
     orig: Option<Vec<Track>>,
     idx: usize,
-    child: Option<Child>,
-    ipc: Option<Ipc>,
+    /// Embedded libmpv instance (replaces the spawned mpv process + IPC).
+    mpv: Option<Mpv>,
     started: Instant,
     got_pos: bool,
     /// Queue index already handed to mpv for gapless playback.
@@ -1589,8 +1530,8 @@ impl Engine {
 
     /// Sets mpv's User-Agent for the next file (`""` restores mpv's default).
     fn apply_user_agent(&mut self, ua: &str) {
-        if let Some(ipc) = self.ipc.as_mut() {
-            ipc.set("user-agent", json!(ua));
+        if let Some(mpv) = self.mpv.as_ref() {
+            let _ = mpv.set_property("user-agent", ua);
         }
     }
 
@@ -1641,11 +1582,7 @@ impl Engine {
     }
 
     fn kill(&mut self) {
-        self.ipc = None;
-        if let Some(mut c) = self.child.take() {
-            let _ = c.kill();
-            let _ = c.wait();
-        }
+        self.mpv = None;
     }
 
     fn set_error(&self, msg: String) {
@@ -1653,68 +1590,48 @@ impl Engine {
         s.error = msg;
     }
 
-    /// Starts mpv once and keeps it; every song is just a `loadfile` on this process.
+    /// Starts the embedded libmpv instance once; every song is just a `loadfile` on it.
     fn ensure_mpv(&mut self) -> bool {
-        if let Some(c) = self.child.as_mut() {
-            if matches!(c.try_wait(), Ok(None)) && self.ipc.is_some() {
-                return true;
-            }
+        if self.mpv.is_some() {
+            return true;
         }
-        self.kill();
-        let _ = std::fs::remove_file(sock());
         let log_path = config_dir().join("mpv.log");
         if std::fs::metadata(&log_path).map(|m| m.len() > 300_000).unwrap_or(false) {
             let _ = std::fs::remove_file(&log_path);
         }
-        let errf = std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(&log_path)
-            .map(Stdio::from)
-            .unwrap_or_else(|_| Stdio::null());
-        let mut cmd = Command::new("mpv");
-        for a in [
-            "--no-video",
-            "--force-window=no",
-            "--idle=yes",
-            "--audio-display=no",
-            "--gapless-audio=yes",
-            "--prefetch-playlist=yes",
-            "--keep-open=no",
-            "--audio-client-name=Rustym",
-            "--msg-level=all=error",
-        ] {
-            cmd.arg(a);
-        }
-        cmd.arg(format!("--input-ipc-server={}", sock()))
-            .arg(format!("--volume={}", self.volume as i32))
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(errf);
-        match cmd.spawn() {
-            Ok(c) => {
-                self.child = Some(c);
-                for _ in 0..80 {
-                    if let Some(ipc) = Ipc::connect() {
-                        self.ipc = Some(ipc);
-                        break;
+        match Mpv::builder() {
+            Ok(b) => {
+                let b = b
+                    .set_property("vo", "null")
+                    .and_then(|b| b.set_property("audio-display", "no"))
+                    .and_then(|b| b.set_property("idle", "yes"))
+                    .and_then(|b| b.set_property("gapless-audio", "yes"))
+                    .and_then(|b| b.set_property("prefetch-playlist", "yes"))
+                    .and_then(|b| b.set_property("keep-open", "no"))
+                    .and_then(|b| b.set_property("audio-client-name", "Rustym"))
+                    .and_then(|b| b.set_property("msg-level", "all=error"))
+                    .and_then(|b| b.set_property("volume", self.volume as f64));
+                match b.and_then(|b| b.build()) {
+                    Ok(m) => {
+                        self.mpv = Some(m);
+                        if let Some(mpv) = self.mpv.as_ref() {
+                            let _ = mpv.set_property("speed", self.fx.speed.clamp(0.25, 3.0) as f64);
+                        }
+                        self.apply_fx();
+                        self.apply_repeat();
+                        log(0, "mpv", "embedded libmpv started");
+                        true
                     }
-                    std::thread::sleep(Duration::from_millis(50));
+                    Err(e) => {
+                        log(2, "mpv", format!("could not start libmpv: {e}"));
+                        self.set_error(format!("Could not start mpv ({e}). Is libmpv installed?"));
+                        false
+                    }
                 }
-                if self.ipc.is_none() {
-                    log(2, "mpv", format!("mpv started but its control socket never appeared. {}", mpv_log_tail(10)));
-                    self.set_error("mpv started but did not answer. Check the Debug logs page.".into());
-                    self.kill();
-                    return false;
-                }
-                log(0, "mpv", "persistent mpv started");
-                self.apply_fx();
-                self.apply_repeat();
-                true
             }
             Err(e) => {
-                log(2, "mpv", format!("could not start mpv: {e}"));
-                self.set_error(format!("Could not start mpv ({e}). Is it installed?"));
+                log(2, "mpv", format!("could not create libmpv builder: {e}"));
+                self.set_error(format!("Could not start mpv ({e}). Is libmpv installed?"));
                 false
             }
         }
@@ -1724,12 +1641,11 @@ impl Engine {
         let af = self.fx.af();
         let speed = self.fx.speed.clamp(0.25, 3.0) as f64;
         let mut failed = false;
-        if let Some(ipc) = self.ipc.as_mut() {
-            ipc.set("speed", json!(speed));
-            let ok = ipc.set("af", json!(af.clone()));
-            if !ok && !af.is_empty() {
+        if let Some(mpv) = self.mpv.as_ref() {
+            let _ = mpv.set_property("speed", speed);
+            if mpv.set_property("af", af.clone()).is_err() && !af.is_empty() {
                 log(2, "fx", format!("mpv rejected the audio filter chain: {af}"));
-                ipc.set("af", json!(""));
+                let _ = mpv.set_property("af", "");
                 failed = true;
             }
         }
@@ -1740,14 +1656,14 @@ impl Engine {
 
     fn apply_repeat(&mut self) {
         let one = self.repeat == Repeat::One;
-        if let Some(ipc) = self.ipc.as_mut() {
-            ipc.set("loop-file", json!(if one { "inf" } else { "no" }));
+        if let Some(mpv) = self.mpv.as_ref() {
+            let _ = mpv.set_property("loop-file", if one { "inf" } else { "no" });
         }
     }
 
     fn load(&mut self, url: &str, mode: &str) -> bool {
-        match self.ipc.as_mut() {
-            Some(ipc) => ipc.cmd(json!(["loadfile", url, mode])).map_or(false, |v| v["error"] == "success"),
+        match self.mpv.as_ref() {
+            Some(mpv) => mpv.command(&["loadfile", url, mode]).is_ok(),
             None => false,
         }
     }
@@ -1777,8 +1693,8 @@ impl Engine {
         // A queued gapless entry or an in-flight lookahead is for the queue as it was.
         self.lookahead_resolve = None;
         if self.appended.take().is_some() {
-            if let Some(ipc) = self.ipc.as_mut() {
-                ipc.cmd(json!(["playlist-clear"]));
+            if let Some(mpv) = self.mpv.as_ref() {
+                let _ = mpv.command(&["playlist-clear"]);
             }
         }
     }
@@ -1843,8 +1759,8 @@ impl Engine {
             self.fail_current(i, &t, &hint);
             return;
         }
-        if let Some(ipc) = self.ipc.as_mut() {
-            ipc.set("pause", json!(false));
+        if let Some(mpv) = self.mpv.as_ref() {
+            let _ = mpv.set_property("pause", false);
         }
         log(0, "mpv", format!("play: {} - {} (id {}, via {})", t.artist, t.title, t.id, client));
         self.warm = cached;
@@ -1900,8 +1816,8 @@ impl Engine {
         self.flush_listen();
         self.appended = None;
         self.waiting_radio = false;
-        if let Some(ipc) = self.ipc.as_mut() {
-            ipc.cmd(json!(["stop"]));
+        if let Some(mpv) = self.mpv.as_ref() {
+            let _ = mpv.command(&["stop"]);
         }
         let mut s = self.shared.lock().unwrap_or_else(|p| p.into_inner());
         s.playing = false;
@@ -1992,9 +1908,9 @@ impl Engine {
             let s = self.shared.lock().unwrap_or_else(|p| p.into_inner());
             (s.playing, s.paused)
         };
-        if playing && self.ipc.is_some() {
-            if let Some(ipc) = self.ipc.as_mut() {
-                ipc.set("pause", json!(!paused));
+        if playing && self.mpv.is_some() {
+            if let Some(mpv) = self.mpv.as_ref() {
+                let _ = mpv.set_property("pause", !paused);
             }
             self.shared.lock().unwrap_or_else(|p| p.into_inner()).paused = !paused;
         } else if !self.queue.is_empty() {
@@ -2184,8 +2100,8 @@ impl Engine {
         if let Some(at) = self.sleep_at {
             if now >= at {
                 self.sleep_at = None;
-                if let Some(ipc) = self.ipc.as_mut() {
-                    ipc.set("pause", json!(true));
+                if let Some(mpv) = self.mpv.as_ref() {
+                    let _ = mpv.set_property("pause", true);
                 }
                 log(0, "sleep", "sleep timer: paused");
                 let mut s = self.shared.lock().unwrap_or_else(|p| p.into_inner());
@@ -2197,40 +2113,21 @@ impl Engine {
             }
         }
 
-        // mpv died?
-        let dead = match self.child.as_mut() {
-            Some(c) => matches!(c.try_wait(), Ok(Some(_))),
-            None => false,
-        };
-        if dead {
-            self.child = None;
-            self.ipc = None;
-            self.appended = None;
-            let playing = self.shared.lock().unwrap_or_else(|p| p.into_inner()).playing;
-            if playing {
-                let hint = play_error_hint();
-                log(2, "mpv", format!("mpv exited unexpectedly. {hint}\n--- mpv output ---\n{}", mpv_log_tail(25)));
-                let mut s = self.shared.lock().unwrap_or_else(|p| p.into_inner());
-                s.playing = false;
-                s.loading = false;
-                s.error = hint;
-            }
-            return;
-        }
-        if self.ipc.is_none() {
+        // libmpv is embedded: it does not die as a separate process. If it is missing, bail.
+        if self.mpv.is_none() {
             return;
         }
         let playing = self.shared.lock().unwrap_or_else(|p| p.into_inner()).playing;
         if !playing {
             return;
         }
-        let (pos, dur, paused, idle, plpos) = match self.ipc.as_mut() {
-            Some(ipc) => (
-                ipc.f64("time-pos"),
-                ipc.f64("duration"),
-                ipc.bool("pause"),
-                ipc.bool("idle-active").unwrap_or(false),
-                ipc.get("playlist-pos").and_then(|v| v.as_i64()),
+        let (pos, dur, paused, idle, plpos) = match self.mpv.as_ref() {
+            Some(mpv) => (
+                mpv.get_property::<f64>("time-pos").ok(),
+                mpv.get_property::<f64>("duration").ok(),
+                mpv.get_property::<bool>("pause").ok(),
+                mpv.get_property::<bool>("idle-active").unwrap_or(false),
+                mpv.get_property::<i64>("playlist-pos").ok(),
             ),
             None => return,
         };
@@ -2239,8 +2136,8 @@ impl Engine {
         if let (Some(n), Some(1)) = (self.appended, plpos) {
             self.flush_listen();
             self.appended = None;
-            if let Some(ipc) = self.ipc.as_mut() {
-                ipc.cmd(json!(["playlist-remove", 0]));
+            if let Some(mpv) = self.mpv.as_ref() {
+                let _ = mpv.command(&["playlist-remove", "0"]);
             }
             if let Some(t) = self.queue.get(n).cloned() {
                 self.idx = n;
@@ -2431,8 +2328,7 @@ pub fn spawn_engine(volume: f32, repaint: Repaint) -> (Sender<Cmd>, Arc<Mutex<Sh
             queue: vec![],
             orig: None,
             idx: 0,
-            child: None,
-            ipc: None,
+            mpv: None,
             started: Instant::now(),
             got_pos: false,
             appended: None,
@@ -2477,20 +2373,20 @@ pub fn spawn_engine(volume: f32, repaint: Repaint) -> (Sender<Cmd>, Arc<Mutex<Sh
                         Cmd::Next => e.advance(false),
                         Cmd::Prev => e.prev(),
                         Cmd::Seek(t) => {
-                            if let Some(ipc) = e.ipc.as_mut() {
-                                ipc.cmd(json!(["seek", t, "absolute"]));
+                            if let Some(mpv) = e.mpv.as_ref() {
+                                let _ = mpv.command(&["seek", &t.to_string(), "absolute"]);
                             }
                             e.shared.lock().unwrap_or_else(|p| p.into_inner()).pos = t;
                         }
                         Cmd::SeekBy(d) => {
-                            if let Some(ipc) = e.ipc.as_mut() {
-                                ipc.cmd(json!(["seek", d, "relative"]));
+                            if let Some(mpv) = e.mpv.as_ref() {
+                                let _ = mpv.command(&["seek", &d.to_string(), "relative"]);
                             }
                         }
                         Cmd::Volume(v) => {
                             e.volume = v;
-                            if let Some(ipc) = e.ipc.as_mut() {
-                                ipc.set("volume", json!(v as f64));
+                            if let Some(mpv) = e.mpv.as_ref() {
+                                let _ = mpv.set_property("volume", v as f64);
                             }
                         }
                         Cmd::Jump(i) => {
