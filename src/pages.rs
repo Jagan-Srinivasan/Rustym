@@ -1677,14 +1677,15 @@ impl Rustym {
                         ui.allocate_ui_with_layout(Vec2::new(info_width, info_h), Layout::top_down(Align::Min), |ui| {
                             info_column(ui, self, column_height);
                         });
-                        // Anchor the vinyl (or lyrics) panel to the right side of the card,
-                        // independent of the song metadata.
-                        let vinyl_x = card_origin.x + inner_width - 260.0;
-                        let vinyl_rect = Rect::from_min_size(
-                            Pos2::new(vinyl_x, card_origin.y),
-                            Vec2::new(260.0, column_height),
-                        );
-                        ui.allocate_new_ui(UiBuilder::new().max_rect(vinyl_rect), |ui| {
+                    }); // close horizontal_top: vinyl/lyrics must not be in the flow
+                    // Anchor the vinyl (or lyrics) panel to the right side of the card,
+                    // independent of the song metadata.
+                    let vinyl_x = card_origin.x + inner_width - 260.0;
+                    let vinyl_rect = Rect::from_min_size(
+                        Pos2::new(vinyl_x, card_origin.y),
+                        Vec2::new(260.0, column_height),
+                    );
+                    ui.allocate_new_ui(UiBuilder::new().max_rect(vinyl_rect), |ui| {
                             if show_vinyl_pane {
                                 let vsize = 240.0_f32;
                                 let disp = self.disp.clone();
@@ -1707,7 +1708,6 @@ impl Rustym {
                                     });
                             }
                         });
-                    });
                 } else {
                     // Compact: artwork and metadata share a bounded row; lyrics
                     // become a full-width, height-limited panel beneath it.
