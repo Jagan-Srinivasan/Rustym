@@ -554,10 +554,16 @@ fn http_download(url: &str, dest: &PathBuf) -> Result<(), String> {
     Ok(())
 }
 
+#[cfg(unix)]
 fn set_exec(p: &PathBuf) -> Result<(), String> {
     let mut perms = std::fs::metadata(p).map_err(|e| e.to_string())?.permissions();
     perms.set_mode(0o755);
     std::fs::set_permissions(p, perms).map_err(|e| e.to_string())
+}
+
+#[cfg(not(unix))]
+fn set_exec(_p: &PathBuf) -> Result<(), String> {
+    Ok(())
 }
 
 /// Finds a file called `name` up to two directory levels deep.
@@ -3134,7 +3140,8 @@ pub fn connect_backend(_repaint: Repaint) -> (Sender<Cmd>, Arc<Mutex<Shared>>) {
     let _ = cmd.send(Cmd::Autoplay(cfg.autoplay));
     let _ = cmd.send(Cmd::SetFx(cfg.fx.clone()));
     let win = Arc::new(WinCtl::new());
-    mpris::spawn(cmd.clone(), shared.clone(), win);
+    #[cfg(feature = "mpris")]
+    crate::mpris::spawn(cmd.clone(), shared.clone(), win);
     (cmd, shared)
 }
 

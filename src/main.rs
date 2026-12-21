@@ -4549,17 +4549,18 @@ fn main() {
         return;
     }
 
-    // Windows runs the UI and engine in one process (no tray/background split).
-    #[cfg(target_os = "windows")]
-    {
-        run_gui();
-    }
-
     std::panic::set_hook(Box::new(|info| {
         log(2, "panic", format!("{info}"));
         eprintln!("rustym panic: {info}");
     }));
     log(0, "app", format!("Rustym {} starting", env!("CARGO_PKG_VERSION")));
+
+    // Windows runs the UI and engine in one process (no tray/background split).
+    #[cfg(target_os = "windows")]
+    {
+        run_gui();
+        return;
+    }
 
     // ----- background process: engine + tray + media keys + control socket; windows are child processes -----
     let cfg = Config::load();
