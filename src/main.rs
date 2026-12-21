@@ -4437,6 +4437,16 @@ USAGE: rustym [OPTION]
 The control options talk to the running instance, so they work from any shell,
 launcher or desktop keybinding on X11 and Wayland alike.";
 
+/// Load the application icon (pink circle + music note) from the bundled PNG.
+fn load_app_icon() -> Option<egui::IconData> {
+    let bytes = include_bytes!("../packaging/icons/rustym.png");
+    let img = image::load_from_memory_with_format(bytes, image::ImageFormat::Png).ok()?;
+    use image::GenericImageView;
+    let (w, h) = img.dimensions();
+    let rgba = img.into_rgba8().into_vec();
+    Some(egui::IconData { rgba, width: w, height: h })
+}
+
 /// The window process: just the UI, connected to the background process that plays the music.
 fn run_gui() -> ! {
     let opts = eframe::NativeOptions {
@@ -4444,7 +4454,8 @@ fn run_gui() -> ! {
             .with_inner_size([1180.0, 760.0])
             .with_min_inner_size([860.0, 520.0])
             .with_title("Rustym")
-            .with_app_id("rustym"),
+            .with_app_id("rustym")
+            .with_icon(load_app_icon().unwrap_or_default()),
         // With vsync on, Wayland blocks the UI thread in swap_buffers while the window is
         // hidden / on another workspace, which makes some compositors show "Application Not Responding".
         vsync: false,
