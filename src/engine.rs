@@ -68,9 +68,27 @@ pub fn lock_path() -> PathBuf {
 /// Stops the visualiser's audio capture (the window process calls this when it closes).
 pub fn stop_viz() {
     let pid = PAREC_PID.swap(0, SeqCst);
+    #[cfg(unix)]
     if pid != 0 {
         let _ = Command::new("kill").arg(pid.to_string()).stdout(Stdio::null()).stderr(Stdio::null()).status();
     }
+    #[cfg(not(unix))]
+    let _ = pid;
+}
+
+/// HWND of the main window on Windows, used by the media-control (SMTC) hook.
+#[cfg(windows)]
+static MAIN_HWND: std::sync::atomic::AtomicPtr<std::ffi::c_void> =
+    std::sync::atomic::AtomicPtr::new(std::ptr::null_mut());
+
+#[cfg(windows)]
+pub fn set_hwnd(h: *mut std::ffi::c_void) {
+    MAIN_HWND.store(h, SeqCst);
+}
+
+#[cfg(windows)]
+pub fn hwnd() -> *mut std::ffi::c_void {
+    MAIN_HWND.load(SeqCst)
 }
 
 /// Stops helper processes and removes sockets. Only the background process (the one that owns
@@ -214,13 +232,59 @@ impl Default for Config {
     }
 }
 
+/// The user's home folder (HOME on Unix, USERPROFILE on Windows).
+pub fn home_dir() -> PathBuf {
+    #[cfg(windows)]
+    {
+        std::env::var_os("USERPROFILE")
+            .or_else(|| std::env::var_os("HOME"))
+            .map(PathBuf::from)
+            .unwrap_or_default()
+    }
+    #[cfg(not(windows))]
+    {
+        std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default()
+    }
+}
+
+/// Settings, cookies, caches and logs: `~/.config/rustym` on Unix, `%APPDATA%\rustym` on Windows.
 pub fn config_dir() -> PathBuf {
-    let base = std::env::var("XDG_CONFIG_HOME")
+    #[cfg(windows)]
+    let base = std::env::var_os("APPDATA")
+        .filter(|v| !v.is_empty())
         .map(PathBuf::from)
-        .unwrap_or_else(|_| PathBuf::from(std::env::var("HOME").unwrap_or_default()).join(".config"));
+        .unwrap_or_else(|| home_dir().join("AppData").join("Roaming"));
+    #[cfg(not(windows))]
+    let base = std::env::var("XDG_CONFIG_HOME")
+        .ok()
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| home_dir().join(".config"));
     let d = base.join("rustym");
     let _ = std::fs::create_dir_all(&d);
     d
+}
+
+/// Folder with the tool copies Rustym manages itself (yt-dlp / deno downloads).
+/// Windows: `%APPDATA%\rustym\bin`; Unix: `~/.local/bin`.
+pub fn managed_bin_dir() -> PathBuf {
+    #[cfg(windows)]
+    {
+        config_dir().join("bin")
+    }
+    #[cfg(not(windows))]
+    {
+        home_dir().join(".local/bin")
+    }
+}
+
+/// Appends `.exe` on Windows so child tools are found by their base name.
+pub fn exe_name(name: &str) -> String {
+    if cfg!(windows) {
+        format!("{name}.exe")
+    } else {
+        name.to_string()
+    }
 }
 
 impl Config {
@@ -307,8 +371,19 @@ static HEALTH_BUSY: AtomicBool = AtomicBool::new(false);
 pub fn tz_offset() -> i64 {
     static TZ: std::sync::OnceLock<i64> = std::sync::OnceLock::new();
     *TZ.get_or_init(|| {
+        #[cfg(windows)]
+        let s = Command::new("powershell")
+            .args(["-NoProfile", "-Command", "(Get-Date).ToString('zzz')"])
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .output()
+            .map(|o| String::from_utf8_lossy(&o.stdout).trim().replace(':', "").to_string())
+            .unwrap_or_default();
+        #[cfg(not(windows))]
         let s = Command::new("date")
             .arg("+%z")
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
             .output()
             .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
             .unwrap_or_default();
@@ -321,6 +396,21 @@ pub fn tz_offset() -> i64 {
             0
         }
     })
+}
+
+/// Local hour (0-23) for the time-of-day greeting.
+pub fn local_hour() -> u32 {
+    #[cfg(windows)]
+    let out = Command::new("powershell")
+        .args(["-NoProfile", "-Command", "(Get-Date).Hour"])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .output();
+    #[cfg(not(windows))]
+    let out = Command::new("date").arg("+%H").stdout(Stdio::piped()).stderr(Stdio::null()).output();
+    out.ok()
+        .and_then(|o| String::from_utf8_lossy(&o.stdout).trim().parse::<u32>().ok())
+        .unwrap_or(12)
 }
 
 fn stamp() -> String {
@@ -418,8 +508,26 @@ fn install_deno() -> String {
 // process - mpv's ytdl_hook included - uses them instead of the distro's
 // often years-old yt-dlp.
 
-const YTDLP_LINUX_URL: &str = "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_linux";
-const DENO_LINUX_URL: &str = "https://github.com/denoland/deno/releases/latest/download/deno-x86_64-unknown-linux-gnu.zip";
+#[cfg(windows)]
+const YTDLP_URL: &str = "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe";
+#[cfg(not(windows))]
+const YTDLP_URL: &str = "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_linux";
+#[cfg(windows)]
+const DENO_URL: &str = "https://github.com/denoland/deno/releases/latest/download/deno-x86_64-pc-windows-msvc.zip";
+#[cfg(not(windows))]
+const DENO_URL: &str = "https://github.com/denoland/deno/releases/latest/download/deno-x86_64-unknown-linux-gnu.zip";
+
+/// Path of a program on PATH (like `command -v` on Unix, `where` on Windows).
+fn which_cmd(name: &str) -> Option<String> {
+    #[cfg(windows)]
+    let res = run_cmd("where", &[&exe_name(name)]);
+    #[cfg(not(windows))]
+    let res = run_cmd("sh", &["-c", &format!("command -v {name}")]);
+    res.ok()
+        .filter(|(ok, _)| *ok)
+        .map(|(_, t)| t.lines().next().unwrap_or("").trim().to_string())
+        .filter(|s| !s.is_empty())
+}
 
 /// "mpv v0.42.0 Copyright (c) ..." -> "mpv v0.42.0"; "deno 2.9.8 (stable, ...)" -> "deno 2.9.8".
 fn first_version(t: &str) -> String {
@@ -446,11 +554,7 @@ pub fn dep_report() -> Vec<DepRow> {
         ("mpv", "--version"),
         ("ffmpeg", "-version"),
     ] {
-        let path = run_cmd("sh", &["-c", &format!("command -v {name}")])
-            .ok()
-            .filter(|(ok, _)| *ok)
-            .map(|(_, t)| t.trim().to_string())
-            .unwrap_or_default();
+        let path = which_cmd(name).unwrap_or_default();
         let (missing, version) = match run_cmd(name, &[arg]) {
             Ok((true, t)) => (false, first_version(&t)),
             Ok((false, t)) => (true, t.lines().next().unwrap_or("").trim().to_string()),
@@ -465,21 +569,18 @@ pub fn dep_report() -> Vec<DepRow> {
 /// shadow the system copies (extend_path() gives ~/.local/bin priority).
 /// Needs no root and works the same on every distro. Returns a report for the UI.
 pub fn update_runtime_deps() -> String {
-    let Some(home) = std::env::var_os("HOME").map(PathBuf::from) else {
-        return "no HOME directory - cannot install".into();
-    };
-    let bin = home.join(".local/bin");
+    let bin = managed_bin_dir();
     if let Err(e) = std::fs::create_dir_all(&bin) {
         return format!("cannot create {}: {e}", bin.display());
     }
     let mut out: Vec<String> = Vec::new();
 
-    // ---- yt-dlp (single self-contained Linux binary) ----
+    // ---- yt-dlp (single self-contained binary for this OS) ----
     let tmp = bin.join(".yt-dlp.dl");
     let _ = std::fs::remove_file(&tmp);
-    match http_download(YTDLP_LINUX_URL, &tmp) {
+    match http_download(YTDLP_URL, &tmp) {
         Ok(()) => {
-            let dst = bin.join("yt-dlp");
+            let dst = bin.join(exe_name("yt-dlp"));
             if let Err(e) = std::fs::rename(&tmp, &dst).map_err(|e| e.to_string()).and_then(|_| set_exec(&dst)) {
                 out.push(format!("yt-dlp install failed: {e}"));
             } else {
@@ -498,8 +599,25 @@ pub fn update_runtime_deps() -> String {
     let _ = std::fs::remove_file(&zip);
     let stage = bin.join(".deno-unpack");
     let _ = std::fs::remove_dir_all(&stage);
-    match http_download(DENO_LINUX_URL, &zip) {
+    match http_download(DENO_URL, &zip) {
         Ok(()) => {
+            #[cfg(windows)]
+            let extracted = {
+                let z = zip.to_string_lossy().to_string();
+                let st = stage.to_string_lossy().to_string();
+                run_cmd("tar", &["-xf", &z, "-C", &st]).map(|(ok, _)| ok).unwrap_or(false)
+                    || run_cmd(
+                        "powershell",
+                        &[
+                            "-NoProfile",
+                            "-Command",
+                            &format!("Expand-Archive -LiteralPath '{z}' -DestinationPath '{st}' -Force"),
+                        ],
+                    )
+                    .map(|(ok, _)| ok)
+                    .unwrap_or(false)
+            };
+            #[cfg(not(windows))]
             let extracted = run_cmd("unzip", &["-o", zip.to_str().unwrap_or(""), "-d", stage.to_str().unwrap_or("")])
                 .map(|(ok, _)| ok)
                 .unwrap_or(false)
@@ -510,8 +628,8 @@ pub fn update_runtime_deps() -> String {
                 .map(|(ok, _)| ok)
                 .unwrap_or(false);
             if extracted {
-                if let Some(b) = find_file(&stage, "deno") {
-                    let dst = bin.join("deno");
+                if let Some(b) = find_file(&stage, &exe_name("deno")) {
+                    let dst = bin.join(exe_name("deno"));
                     let moved = std::fs::rename(&b, &dst)
                         .or_else(|_| std::fs::copy(&b, &dst).map(|_| ()))
                         .map_err(|e| e.to_string())
@@ -632,6 +750,7 @@ pub fn run_health_checks(play: bool) {
                 config_dir().display()
             ),
         );
+        #[cfg(not(windows))]
         if let Ok((_, t)) = run_cmd("sh", &["-c", crate::distro::query_installed_cmd()]) {
             for l in t.lines() {
                 log(0, "system", l);
@@ -655,6 +774,7 @@ pub fn run_health_checks(play: bool) {
             }
             Err(e) => push_check("mpv", 2, format!("cannot run mpv ({e})"), &install_mpv()),
         }
+        #[cfg(not(windows))]
         if let Ok((_, t)) = run_cmd("sh", &["-c", r#"command -v mpv >/dev/null && ldd "$(command -v mpv)" 2>&1 | grep 'not found'"#]) {
             let miss: Vec<String> = t.lines().map(|l| l.trim().to_string()).filter(|l| !l.is_empty()).collect();
             if miss.is_empty() {
@@ -722,20 +842,23 @@ pub fn run_health_checks(play: bool) {
                     Ok(s) => {
                         log(0, "playtest", format!("stream resolved by {} (itag {})", s.client, s.itag));
                         let ua = format!("--user-agent={}", s.user_agent);
-                        let out = run_cmd(
-                            "timeout",
-                            &[
-                                "50",
-                                "mpv",
-                                "--no-video",
-                                "--force-window=no",
-                                "--ao=null",
-                                "--length=3",
-                                "--msg-level=all=info",
-                                &ua,
-                                &s.url,
-                            ],
-                        );
+                        let mpv_args = [
+                            "--no-video",
+                            "--force-window=no",
+                            "--ao=null",
+                            "--length=3",
+                            "--msg-level=all=info",
+                            &ua,
+                            &s.url,
+                        ];
+                        #[cfg(windows)]
+                        let out = run_cmd(&exe_name("mpv"), &mpv_args);
+                        #[cfg(not(windows))]
+                        let out = {
+                            let mut a = vec!["50", "mpv"];
+                            a.extend_from_slice(&mpv_args);
+                            run_cmd("timeout", &a)
+                        };
                         let secs = t0.elapsed().as_secs_f32();
                         match out {
                             Ok((ok, t)) => {
@@ -1024,15 +1147,20 @@ fn which_bin(name: &str) -> Option<PathBuf> {
 
 fn login_helper() -> Option<PathBuf> {
     let exe = std::env::current_exe().ok()?;
-    let h = exe.parent()?.join("rustym-login");
+    let h = exe.parent()?.join(exe_name("rustym-login"));
     if h.is_file() {
         return Some(h);
     }
-    which_bin("rustym-login")
+    which_bin(&exe_name("rustym-login"))
 }
 
 /// Opens Rustym's own Google sign-in window. The helper saves the cookies itself and exits.
 pub fn open_login() -> Result<(), String> {
+    if cfg!(windows) {
+        let m = "The in-app sign-in window is not available on Windows. Export cookies.txt from your browser and use \"Use cookies.txt\".";
+        log(2, "login", m);
+        return Err(m.to_string());
+    }
     let Some(h) = login_helper() else {
         let m = format!(
             "The sign-in window (rustym-login) is not installed. Re-run ./install.sh (it needs WebKitGTK 4.1: {}).",
@@ -2621,6 +2749,9 @@ pub fn spawn_viz() -> Arc<Mutex<VizData>> {
         live: false,
     }));
     let d = data.clone();
+    #[cfg(not(unix))]
+    let _ = d;
+    #[cfg(unix)]
     std::thread::spawn(move || {
         let child = Command::new("parec")
             .args([
@@ -2838,7 +2969,7 @@ pub fn warn_no_tray() {
 
 // ----- tray icon -----
 
-#[cfg(feature = "tray")]
+#[cfg(all(unix, feature = "tray"))]
 struct RustymTray {
     tx: Sender<Cmd>,
     win: Arc<WinCtl>,
@@ -2848,7 +2979,7 @@ struct RustymTray {
 /// appindicator setups and some Wayland bars) never resolve the theme `IconName`, or cannot load
 /// the installed SVG, and would show an empty slot. Shipping the pixels alongside the name makes
 /// the icon show up everywhere, installed or not.
-#[cfg(feature = "tray")]
+#[cfg(all(unix, feature = "tray"))]
 static TRAY_PIXMAP: std::sync::LazyLock<ksni::Icon> = std::sync::LazyLock::new(|| {
     let img = image::load_from_memory_with_format(
         include_bytes!("../assets/icons/rustym-192.png"),
@@ -2893,7 +3024,7 @@ static TRAY_PIXMAP: std::sync::LazyLock<ksni::Icon> = std::sync::LazyLock::new(|
     }
 });
 
-#[cfg(feature = "tray")]
+#[cfg(all(unix, feature = "tray"))]
 impl ksni::Tray for RustymTray {
     fn id(&self) -> String {
         "rustym".into()

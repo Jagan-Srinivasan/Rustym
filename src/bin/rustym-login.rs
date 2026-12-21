@@ -6,19 +6,29 @@
 //!
 //! Build: cargo build --release --features webview-login   (needs webkit2gtk-4.1 and gtk3)
 
+#[cfg(unix)]
 use std::{collections::HashSet, fmt::Write as _, time::{Duration, Instant}};
+#[cfg(unix)]
 use tao::{
     event::{Event, WindowEvent},
     event_loop::{ControlFlow, EventLoopBuilder},
     platform::unix::WindowExtUnix,
     window::WindowBuilder,
 };
+#[cfg(unix)]
 use wry::{WebContext, WebViewBuilder, WebViewBuilderExtUnix};
 
 const URL: &str = "https://accounts.google.com/ServiceLogin?service=youtube&continue=https%3A%2F%2Fmusic.youtube.com";
 // Google refuses sign-in from unknown embedded browsers; present a normal desktop Firefox.
 const UA: &str = "Mozilla/5.0 (X11; Linux x86_64; rv:128.0) Gecko/20100101 Firefox/128.0";
 
+#[cfg(not(unix))]
+fn main() {
+    eprintln!("rustym-login is not available on this platform (use cookies.txt instead)");
+    std::process::exit(2);
+}
+
+#[cfg(unix)]
 fn main() {
     let out = std::env::args().nth(1).unwrap_or_else(|| {
         eprintln!("usage: rustym-login <cookies-output-file>");

@@ -30,8 +30,8 @@ fn walk(dir: &Path, depth: u32, out: &mut Vec<Track>) {
 pub fn scan(dirs: &[String]) -> Vec<Track> {
     let mut out = vec![];
     for d in dirs {
-        let d = if let Some(rest) = d.strip_prefix("~/") {
-            format!("{}/{}", std::env::var("HOME").unwrap_or_default(), rest)
+        let d = if let Some(rest) = d.strip_prefix("~/").or_else(|| d.strip_prefix("~\\")) {
+            crate::engine::home_dir().join(rest).to_string_lossy().to_string()
         } else {
             d.clone()
         };

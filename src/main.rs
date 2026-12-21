@@ -759,12 +759,7 @@ fn account_avatar(ui: &mut egui::Ui, th: Theme, photo: &str, name: &str, size: f
 }
 
 fn greeting() -> String {
-    let h = std::process::Command::new("date")
-        .arg("+%H")
-        .output()
-        .ok()
-        .and_then(|o| String::from_utf8_lossy(&o.stdout).trim().parse::<u32>().ok())
-        .unwrap_or(12);
+    let h = engine::local_hour();
     let g = match h {
         5..=11 => "Good morning",
         12..=16 => "Good afternoon",
@@ -1597,7 +1592,33 @@ fn draw_tracks(ui: &mut egui::Ui, th: Theme, tracks: &[Track], cur: Option<&str>
     act
 }
 
+// Windows: a small launcher in the user's Startup folder.
+#[cfg(windows)]
+fn set_desktop_autostart(enabled: bool) -> std::io::Result<()> {
+    let dir = std::env::var_os("APPDATA")
+        .map(std::path::PathBuf::from)
+        .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::NotFound, "APPDATA is not set"))?
+        .join("Microsoft")
+        .join("Windows")
+        .join("Start Menu")
+        .join("Programs")
+        .join("Startup");
+    let file = dir.join("rustym.cmd");
+    if enabled {
+        std::fs::create_dir_all(&dir)?;
+        let exe = std::env::current_exe()?;
+        std::fs::write(
+            file,
+            format!("@echo off\r\nstart \"\" \"{}\"\r\n", exe.to_string_lossy()),
+        )?;
+    } else if file.exists() {
+        std::fs::remove_file(file)?;
+    }
+    Ok(())
+}
+
 // Create/remove a standard XDG autostart entry for Linux desktop sessions.
+#[cfg(not(windows))]
 fn set_desktop_autostart(enabled: bool) -> std::io::Result<()> {
     let base = match std::env::var_os("XDG_CONFIG_HOME").filter(|v| !v.is_empty()) {
         Some(v) => std::path::PathBuf::from(v),
@@ -1737,6 +1758,16 @@ impl Rustym {
         setup_fonts(&cc.egui_ctx);
         apply_theme(&cc.egui_ctx, &theme);
         cc.egui_ctx.set_zoom_factor((cfg.ui_scale / 100.0).clamp(0.80, 1.25));
+
+        #[cfg(windows)]
+        {
+            use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+            if let Ok(h) = cc.window_handle() {
+                if let RawWindowHandle::Win32(w) = h.as_raw() {
+                    engine::set_hwnd(w.hwnd.get() as *mut std::ffi::c_void);
+                }
+            }
+        }
 
         let c2 = cc.egui_ctx.clone();
         let repaint: Repaint = Arc::new(move || c2.request_repaint());
@@ -4017,7 +4048,7 @@ impl Rustym {
                 }
                 ui.add_space(6.0);
                 ui.label(
-                    RichText::new("Installs the newest yt-dlp and deno into ~/.local/bin — no root needed, works on any distro (Arch, Debian/Ubuntu, Fedora). They take priority over the system copies.")
+                    RichText::new("Installs the newest yt-dlp and deno into Rustym's own tools folder (~/.local/bin on Linux, %APPDATA%\\rustym\\bin on Windows) — no root needed. They take priority over the system copies.")
                         .size(11.5)
                         .color(th.dim),
                 );
@@ -4478,16 +4509,26 @@ fn run_gui() -> ! {
 /// Desktop launchers do not always put ~/.local/bin (pip / yt-dlp release binary) or ~/.deno/bin
 /// on PATH, even though a terminal does. Add them so mpv can always find yt-dlp and deno.
 fn extend_path() {
-    let Some(home) = std::env::var_os("HOME").map(std::path::PathBuf::from) else { return };
+    let home = engine::home_dir();
     // Managed copies of yt-dlp / deno win over the distro's, which is often
     // years old and gets 403s from YouTube: first the user-updated ones in
-    // ~/.local/bin (Settings > Dependencies), then the copies bundled into the
-    // packages at /usr/lib/rustym. Every child process inherits this, including
-    // mpv's ytdl_hook script that resolves the stream URLs.
+    // ~/.local/bin (Windows: %APPDATA%\rustym\bin), then the copies bundled
+    // into the packages at /usr/lib/rustym and the folder of the executable
+    // itself (Windows ships libmpv-2.dll and the tools there). Every child
+    // process inherits this, including mpv.
     let mut dirs: Vec<std::path::PathBuf> = Vec::new();
+    let managed = engine::managed_bin_dir();
+    if managed.is_dir() {
+        dirs.push(managed);
+    }
     for extra in [home.join(".local/bin"), "/usr/lib/rustym".into()] {
-        if extra.is_dir() {
+        if extra.is_dir() && !dirs.contains(&extra) {
             dirs.push(extra);
+        }
+    }
+    if let Some(dir) = std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.to_path_buf())) {
+        if dir.is_dir() && !dirs.contains(&dir) {
+            dirs.push(dir);
         }
     }
     dirs.extend(std::env::var_os("PATH").map(|p| std::env::split_paths(&p).collect::<Vec<_>>()).unwrap_or_default());

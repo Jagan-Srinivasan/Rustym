@@ -10,7 +10,27 @@ pub fn spawn(tx: Sender<Cmd>, shared: Arc<Mutex<Shared>>, win: Arc<WinCtl>) {
     use std::time::Duration;
 
     std::thread::spawn(move || {
-        let cfg = PlatformConfig { dbus_name: "rustym", display_name: "Rustym", hwnd: None };
+        #[cfg(windows)]
+        let hwnd = {
+            // Windows media controls need the HWND of the main window; it is set
+            // when the egui window is created, shortly after this thread starts.
+            let mut h = crate::engine::hwnd();
+            for _ in 0..100 {
+                if !h.is_null() {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(50));
+                h = crate::engine::hwnd();
+            }
+            if h.is_null() {
+                log(1, "mpris", "media keys unavailable: no window handle");
+                return;
+            }
+            Some(h)
+        };
+        #[cfg(not(windows))]
+        let hwnd = None;
+        let cfg = PlatformConfig { dbus_name: "rustym", display_name: "Rustym", hwnd };
         let mut mc = match MediaControls::new(cfg) {
             Ok(m) => m,
             Err(e) => {
