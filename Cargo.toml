@@ -15,8 +15,8 @@ serde_json = "1"
 ksni = "0.2.2"
 # native YouTube Music client + lyrics (blocking HTTP, rustls)
 ureq = { version = "2", features = ["json"] }
-# embedded mpv (libmpv) instead of spawning the mpv process
-rsmpv = "0.1"
+# libmpv is opened at runtime with dlopen (see src/mpv.rs), not linked at build time,
+# so the same package works with libmpv.so.1 (Ubuntu 22.04) and libmpv.so.2 (newer distros).
 sha1 = "0.10"
 rand = "0.8"
 # media keys / MPRIS "now playing" (disable with --no-default-features if it will not build)

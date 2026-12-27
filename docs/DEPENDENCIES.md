@@ -9,7 +9,7 @@ the in-app **Debug logs → Run diagnostics** page does the same from inside Rus
 
 | Program | Arch package | Used for |
 |---------|--------------|----------|
-| `mpv` | `mpv` | Plays audio (`--no-video`), controlled over a Unix socket in `$XDG_RUNTIME_DIR` (`/run/user/UID/rustym-mpv.sock`) |
+| `mpv` | `mpv` | Provides the `libmpv` library that plays audio in-process. Rustym opens it at runtime (`libmpv.so.2`, else `libmpv.so.1`, else `libmpv.so`), so it does not link a specific SONAME at build time. On Debian/Ubuntu the `mpv` package pulls in `libmpv2` (Ubuntu 22.04: `libmpv1`); on Fedora it is `mpv-libs`; on Arch it is part of `mpv`. Set `RUSTYM_LIBMPV` to a library path to override the search. |
 | `yt-dlp` | `yt-dlp` | Search, playlists, and the stream resolver that mpv calls |
 | `ffmpeg` | `ffmpeg` | Optional: the audio filters behind pitch shift (needs rubberband), equaliser, reverb and normalisation. Python is **no longer needed**. |
 | `webkit2gtk-4.1`, `gtk3` | `webkit2gtk-4.1`, `gtk3` | Rustym's own Google sign-in window (`rustym-login`). No external browser is used |
@@ -46,6 +46,7 @@ Only needed when compiling from source.
 | Rust toolchain | `rust` (or `rustup`) | Rust **1.85 or newer** (current crate dependencies use edition 2024), edition 2021 |
 | C toolchain | `base-devel` | Linker and C compiler for native crates |
 | `pkg-config` | `pkgconf` | Locates system libraries |
+| libmpv headers | not needed | libmpv is loaded at runtime with `dlopen` (see `src/mpv.rs`), so `libmpv-dev` / `mpv-devel` are not build dependencies |
 | D-Bus headers | `dbus` | The tray crate (`ksni`) uses D-Bus |
 | Internet access | — | `cargo` downloads crates on the first build |
 

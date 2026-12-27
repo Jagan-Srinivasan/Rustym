@@ -5,6 +5,7 @@ mod engine;
 mod imgcache;
 mod local;
 mod lyrics;
+mod mpv;
 mod mpris;
 mod pages;
 mod store;

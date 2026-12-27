@@ -1,10 +1,12 @@
 ## Playback
 
-One persistent `mpv --idle` process is started on first play and controlled over a single IPC
-connection. Each song is a `loadfile`; the next queue entry is appended ~20 s before the end so mpv
+One persistent embedded libmpv instance is started on first play. `src/mpv.rs` loads libmpv at
+runtime with `dlopen` (`libmpv.so.2` first, then `libmpv.so.1`, then `libmpv.so`), so the binaries
+and packages do not depend on one libmpv SONAME and do not need libmpv headers at build time.
+Each song is a `loadfile`; the next queue entry is appended ~20 s before the end so mpv
 plays it gaplessly. Tempo = mpv `speed`; pitch, EQ, reverb and normalisation = one `lavfi` filter
 chain on mpv's `af`. When the queue runs out, `ytm::radio` appends YouTube Music's radio.
-Stream resolution is still done by mpv's ytdl hook (yt-dlp + deno).
+Stream resolution uses the bundled yt-dlp + deno (and the native client in `ytm.rs`).
 
 ## Window and tray behaviour (two processes)
 

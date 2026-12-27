@@ -4,7 +4,7 @@
 use serde::{Deserialize, Serialize};
 use rand::seq::SliceRandom;
 use serde_json::Value;
-use rsmpv::Mpv;
+use crate::mpv::Mpv;
 use std::{
     collections::HashMap,
     io::{BufRead, BufReader, Read, Write},
