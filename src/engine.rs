@@ -1765,6 +1765,14 @@ impl Engine {
             }
         }
         if !ok {
+            // No mpv instance after the retry means libmpv itself could not start (for
+            // example the library is missing). Stop with the error message instead of
+            // skipping through every song in the queue.
+            if self.mpv.is_none() {
+                log(2, "mpv", format!("could not start '{}': libmpv is not available; stopping the queue", t.title));
+                self.stop();
+                return;
+            }
             let hint = play_error_hint();
             self.fail_current(i, &t, &hint);
             return;

@@ -104,7 +104,7 @@ fn load() -> Result<Api> {
     }
     if lib.is_null() {
         return Err(format!(
-            "libmpv could not be loaded ({}). Install mpv / libmpv, or set RUSTYM_LIBMPV to the library path.",
+            "libmpv could not be loaded ({}). Install the libmpv library (Debian/Ubuntu: sudo apt install libmpv2, or libmpv1 on Ubuntu 22.04; Fedora: sudo dnf install mpv-libs; Arch: mpv), or set RUSTYM_LIBMPV to the library path.",
             tried.join("; ")
         ));
     }

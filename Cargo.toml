@@ -1,6 +1,6 @@
 [package]
 name = "rustym"
-version = "0.1.1"
+version = "0.1.2"
 edition = "2021"
 license = "GPL-3.0-only"
 repository = "https://github.com/Jagan-Srinivasan/Rustym"
@@ -46,7 +46,10 @@ with Google or YouTube."""
 # $auto adds the shared-library deps detected from the built binaries.
 # yt-dlp and deno are NOT system deps: current copies are bundled into
 # /usr/lib/rustym/ by CI, and the app can update them from the Settings page.
-depends = "$auto, mpv, ffmpeg, xdg-utils, libgtk-3-0, libwebkit2gtk-4.1-0"
+# libmpv is loaded at runtime. Newer Ubuntu no longer makes `mpv` pull in
+# libmpv, so ask for it by name: libmpv2 (Debian 12+, Ubuntu 24.04+) or
+# libmpv1 (Ubuntu 22.04 and older).
+depends = "$auto, mpv, libmpv2 | libmpv1, ffmpeg, xdg-utils, libgtk-3-0, libwebkit2gtk-4.1-0"
 recommends = "fonts-noto-core"
 section = "sound"
 priority = "optional"
@@ -56,8 +59,14 @@ assets = [
     ["target/release/rustym-login", "usr/bin/", "755"],
     ["target/rustym.desktop", "usr/share/applications/", "644"],
     # Raster icons: some StatusNotifier tray hosts cannot load the scalable SVG.
-    ["assets/icons/rustym-192.png", "usr/share/icons/hicolor/128x128/apps/", "644"],
-    ["assets/icons/rustym-64.png", "usr/share/icons/hicolor/64x64/apps/", "644"],
+    # The destination file must be named rustym.png so the desktop entry
+    # (Icon=rustym) finds it in the hicolor theme.
+    ["assets/icons/rustym-32.png", "usr/share/icons/hicolor/32x32/apps/rustym.png", "644"],
+    ["assets/icons/rustym-48.png", "usr/share/icons/hicolor/48x48/apps/rustym.png", "644"],
+    ["assets/icons/rustym-64.png", "usr/share/icons/hicolor/64x64/apps/rustym.png", "644"],
+    ["assets/icons/rustym-128.png", "usr/share/icons/hicolor/128x128/apps/rustym.png", "644"],
+    ["assets/icons/rustym-256.png", "usr/share/icons/hicolor/256x256/apps/rustym.png", "644"],
+    ["assets/icons/rustym-512.png", "usr/share/icons/hicolor/512x512/apps/rustym.png", "644"],
     # Working copies of the tools YouTube needs, pinned at build time by CI
     # (see .github/workflows/build.yml). Engine code puts /usr/lib/rustym
     # first on PATH, so these beat any distro yt-dlp/deno.
@@ -71,14 +80,17 @@ license = "GPL-3.0-only"
 group = "Applications/Multimedia"
 release = 1
 # Fedora package names
-requires = { mpv = "*", ffmpeg-free = "*", gtk3 = "*", "webkit2gtk4.1" = "*", xdg-utils = "*" }
+requires = { mpv = "*", "mpv-libs" = "*", ffmpeg-free = "*", gtk3 = "*", "webkit2gtk4.1" = "*", xdg-utils = "*" }
 assets = [
     { source = "target/release/rustym", dest = "/usr/bin/rustym", mode = "755" },
     { source = "target/release/rustym-login", dest = "/usr/bin/rustym-login", mode = "755" },
     { source = "target/rustym.desktop", dest = "/usr/share/applications/rustym.desktop", mode = "644" },
     # Raster icons: some StatusNotifier tray hosts cannot load the scalable SVG.
-    { source = "assets/icons/rustym-192.png", dest = "/usr/share/icons/hicolor/128x128/apps/rustym.png", mode = "644" },
+    { source = "assets/icons/rustym-48.png", dest = "/usr/share/icons/hicolor/48x48/apps/rustym.png", mode = "644" },
     { source = "assets/icons/rustym-64.png", dest = "/usr/share/icons/hicolor/64x64/apps/rustym.png", mode = "644" },
+    { source = "assets/icons/rustym-128.png", dest = "/usr/share/icons/hicolor/128x128/apps/rustym.png", mode = "644" },
+    { source = "assets/icons/rustym-256.png", dest = "/usr/share/icons/hicolor/256x256/apps/rustym.png", mode = "644" },
+    { source = "assets/icons/rustym-512.png", dest = "/usr/share/icons/hicolor/512x512/apps/rustym.png", mode = "644" },
     # See the .deb note above.
     { source = "packaging/bundled/yt-dlp", dest = "/usr/lib/rustym/yt-dlp", mode = "755" },
     { source = "packaging/bundled/deno", dest = "/usr/lib/rustym/deno", mode = "755" },

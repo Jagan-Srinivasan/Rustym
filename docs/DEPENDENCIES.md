@@ -9,7 +9,7 @@ the in-app **Debug logs → Run diagnostics** page does the same from inside Rus
 
 | Program | Arch package | Used for |
 |---------|--------------|----------|
-| `mpv` | `mpv` | Provides the `libmpv` library that plays audio in-process. Rustym opens it at runtime (`libmpv.so.2`, else `libmpv.so.1`, else `libmpv.so`), so it does not link a specific SONAME at build time. On Debian/Ubuntu the `mpv` package pulls in `libmpv2` (Ubuntu 22.04: `libmpv1`); on Fedora it is `mpv-libs`; on Arch it is part of `mpv`. Set `RUSTYM_LIBMPV` to a library path to override the search. |
+| `mpv` | `mpv` | Provides the `libmpv` library that plays audio in-process. Rustym opens it at runtime (`libmpv.so.2`, else `libmpv.so.1`, else `libmpv.so`), so it does not link a specific SONAME at build time. Install the library by name: Debian/Ubuntu `libmpv2` (Ubuntu 22.04 and older: `libmpv1`) — newer Ubuntu no longer has `mpv` depend on it; Fedora `mpv-libs`; Arch it is part of `mpv`. The packages declare this dependency. Set `RUSTYM_LIBMPV` to a library path to override the search. |
 | `yt-dlp` | `yt-dlp` | Search, playlists, and the stream resolver that mpv calls |
 | `ffmpeg` | `ffmpeg` | Optional: the audio filters behind pitch shift (needs rubberband), equaliser, reverb and normalisation. Python is **no longer needed**. |
 | `webkit2gtk-4.1`, `gtk3` | `webkit2gtk-4.1`, `gtk3` | Rustym's own Google sign-in window (`rustym-login`). No external browser is used |
