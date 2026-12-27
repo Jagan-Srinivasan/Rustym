@@ -10,7 +10,7 @@ options=('!debug')
 url="https://github.com/Jagan-Srinivasan/Rustym"
 license=('GPL-3.0-only')
 depends=('mpv' 'ffmpeg' 'gtk3' 'webkit2gtk-4.1' 'libxkbcommon' 'libx11' 'libxcursor'
-         'libxrandr' 'libxi' 'wayland' 'fontconfig' 'noto-fonts' 'xdg-utils')
+         'libxrandr' 'libxi' 'wayland' 'fontconfig' 'noto-fonts' 'xdg-utils' 'libpulse')
 # yt-dlp and deno are bundled by CI (see package()); the app can also fetch
 # newer copies into ~/.local/bin from its Settings page.
 makedepends=('cargo' 'pkgconf' 'unzip')

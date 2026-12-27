@@ -20,7 +20,7 @@ the in-app **Debug logs → Run diagnostics** page does the same from inside Rus
 |---------|--------------|----------|
 | `deno` | `deno` | JavaScript runtime yt-dlp uses to solve YouTube's stream challenges. Without it playback may fail |
 | `yt-dlp-ejs` | `yt-dlp-ejs` | The solver scripts that go with deno |
-| `parec` | `libpulse` | Captures the system audio monitor for the visualiser. With PipeWire also install `pipewire-pulse`. Without it the app works but the visualiser stays flat |
+| `parec` or `pw-cat` | `libpulse` (or `pipewire`) | Captures the system audio monitor for the visualiser. Rustym tries `parec` first (PulseAudio or `pipewire-pulse`) and falls back to `pw-cat`, which ships with PipeWire, so no extra package is needed on PipeWire systems |
 | Noto fonts | `noto-fonts`, `noto-fonts-cjk`, `noto-fonts-extra` | Non-Latin text. Rustym loads Bengali, Devanagari, Tamil, Telugu, Kannada, Malayalam, Gujarati, Gurmukhi, Odia, Sinhala, Arabic, Thai and CJK fonts by scanning the usual Noto directories and asking `fc-match` for each script, so it works on Arch, Debian/Ubuntu and Fedora |
 | D-Bus + a tray host | `dbus` | System tray (StatusNotifierItem). Needed only for "keep playing in background". KDE has this built in; GNOME needs the AppIndicator extension; waybar needs its `tray` module |
 | `xdg-open` | `xdg-utils` | Fallback for opening the sign-in page |
@@ -72,7 +72,7 @@ Crates are fetched automatically by Cargo; you do not install them by hand.
 | Stream resolver | `yt-dlp` | release binary from GitHub (apt's is outdated) | `yt-dlp` | `yt-dlp` |
 | JS runtime | `deno yt-dlp-ejs` | `deno.land/install.sh` | `deno` | `deno.land/install.sh` |
 | Audio filters | `ffmpeg` | `ffmpeg` | `ffmpeg-free` (or RPM Fusion `ffmpeg`) | `ffmpeg` |
-| Visualiser (`parec`) | `libpulse` | `pulseaudio-utils` | `pulseaudio-utils` | `pulseaudio-utils` |
+| Visualiser (`parec` / `pw-cat`) | `libpulse` (or `pipewire`) | `pulseaudio-utils` or `pipewire-bin` | `pulseaudio-utils` or `pipewire-utils` | `pulseaudio-utils` or `pipewire-pulseaudio` |
 | Fonts | `noto-fonts noto-fonts-cjk noto-fonts-extra` | `fonts-noto-core fonts-noto-cjk` | `google-noto-sans-fonts google-noto-sans-cjk-fonts` | `noto-sans-fonts noto-sans-cjk-fonts` |
 | Notifications | `libnotify` | `libnotify-bin` | `libnotify` | `libnotify-tools` |
 | Build tools | `base-devel pkgconf` | `build-essential pkg-config` | `gcc gcc-c++ make pkgconf-pkg-config` | `gcc gcc-c++ make pkg-config` |

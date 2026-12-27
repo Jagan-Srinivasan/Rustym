@@ -13,7 +13,7 @@ checks the system dependencies.
 | Sign-in window never detected | Wrong browser selected, or login not finished | Choose the browser you actually have in Settings, finish Google sign-in, wait a few seconds, then retry |
 | "YouTube rejected the saved session - please sign in again" | Cookies expired or revoked | Settings → **Sign out**, then **Sign in with Google** again |
 | Signed in, but Liked songs / playlists are empty | Session not accepted by YouTube Music | Run diagnostics; check the "YouTube Music session" and "liked songs" lines; sign in again |
-| Visualiser is flat | `parec` missing or no audio monitor | Install `libpulse` (and `pipewire-pulse` on PipeWire). Check `pactl list sources short` shows a `.monitor` |
+| Visualiser is flat | No audio capture tool or no audio monitor | Rustym uses `parec` and falls back to `pw-cat` (PipeWire). Install `pulseaudio-utils` or make sure PipeWire is running. Check that the monitor source exists (`pactl list sources short` or `wpctl status`) |
 | Closing the window quits the app | Close to tray is off (default) | Settings → enable *Close to tray* |
 | No tray icon in background mode | No tray host | KDE: built in. GNOME: install an AppIndicator extension. waybar: enable the `tray` module |
 | Boxes instead of Tamil/Hindi/Arabic/CJK text | Noto fonts missing or in another path | Install `noto-fonts` and `noto-fonts-cjk` (Arch). On other distros see the font note in DEPENDENCIES.md |

@@ -60,7 +60,9 @@ fi
 echo
 echo "Recommended:"
 want deno      "JS runtime yt-dlp uses to unlock streams" deno "(curl -fsSL https://deno.land/install.sh | sh)" deno deno
-want parec     "audio visualiser (PulseAudio or pipewire-pulse)" libpulse pulseaudio-utils pulseaudio-utils pulseaudio-utils
+if command -v parec >/dev/null 2>&1; then ok "parec" "$(command -v parec)"
+elif command -v pw-cat >/dev/null 2>&1; then ok "pw-cat" "$(command -v pw-cat) (PipeWire fallback for the visualiser)"
+else warn "audio capture" "missing parec and pw-cat - the visualiser will stay idle  ($(pkg "libpulse pipewire" "pulseaudio-utils | pipewire-bin" "pulseaudio-utils" "pulseaudio-utils"))"; fi
 want xdg-open  "opens links"                              xdg-utils xdg-utils xdg-utils xdg-utils
 want notify-send "tray-missing notification"              libnotify libnotify-bin libnotify libnotify-tools
 echo

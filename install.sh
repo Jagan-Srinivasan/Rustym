@@ -140,7 +140,7 @@ if [ "$DO_DEPS" = 1 ]; then
         *)
             warn "Unknown distribution - cannot install packages automatically."
             echo "Install these yourself (see docs/DEPENDENCIES.md), then re-run: ./install.sh --no-deps"
-            echo "  runtime: mpv yt-dlp ffmpeg deno parec(pulseaudio-utils/libpulse) Noto fonts"
+            echo "  runtime: mpv yt-dlp ffmpeg deno audio capture (parec from pulseaudio-utils/libpulse, or pw-cat from pipewire) Noto fonts"
             echo "  build:   rust>=$MIN_RUST, C compiler, pkg-config, libdbus-1 headers, WebKitGTK 4.1 + GTK3 headers"
             ;;
     esac

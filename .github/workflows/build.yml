@@ -103,7 +103,7 @@ jobs:
           # unzip: makepkg uses it to extract the bundled deno.zip source.
           # mpv provides libmpv.so.2 at runtime; no mpv headers are needed to build.
           pacman -Syu --noconfirm --needed git rust webkit2gtk-4.1 gtk3 pkgconf unzip \
-            mpv yt-dlp ffmpeg noto-fonts xdg-utils
+            mpv yt-dlp ffmpeg noto-fonts xdg-utils libpulse
 
       - uses: actions/checkout@v4
 

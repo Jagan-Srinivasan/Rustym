@@ -49,7 +49,9 @@ with Google or YouTube."""
 # libmpv is loaded at runtime. Newer Ubuntu no longer makes `mpv` pull in
 # libmpv, so ask for it by name: libmpv2 (Debian 12+, Ubuntu 24.04+) or
 # libmpv1 (Ubuntu 22.04 and older).
-depends = "$auto, mpv, libmpv2 | libmpv1, ffmpeg, xdg-utils, libgtk-3-0, libwebkit2gtk-4.1-0"
+# The visualiser captures audio with parec (pulseaudio-utils) or falls back to
+# pw-cat (pipewire-bin), which ships with PipeWire. Ask for either one.
+depends = "$auto, mpv, libmpv2 | libmpv1, ffmpeg, xdg-utils, libgtk-3-0, libwebkit2gtk-4.1-0, pulseaudio-utils | pipewire-bin"
 recommends = "fonts-noto-core"
 section = "sound"
 priority = "optional"
@@ -80,7 +82,7 @@ license = "GPL-3.0-only"
 group = "Applications/Multimedia"
 release = 1
 # Fedora package names
-requires = { mpv = "*", "mpv-libs" = "*", ffmpeg-free = "*", gtk3 = "*", "webkit2gtk4.1" = "*", xdg-utils = "*" }
+requires = { mpv = "*", "mpv-libs" = "*", ffmpeg-free = "*", gtk3 = "*", "webkit2gtk4.1" = "*", xdg-utils = "*", "pulseaudio-utils" = "*" }
 assets = [
     { source = "target/release/rustym", dest = "/usr/bin/rustym", mode = "755" },
     { source = "target/release/rustym-login", dest = "/usr/bin/rustym-login", mode = "755" },

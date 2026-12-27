@@ -169,7 +169,7 @@ fn default_true() -> bool {
 impl Default for Config {
     fn default() -> Self {
         Config {
-            theme: 2, // Emerald (green)
+            theme: 0, // Crimson (default)
             browser: String::new(),
             account_name: String::new(),
             account_photo: String::new(),
@@ -444,6 +444,25 @@ pub fn dep_report() -> Vec<DepRow> {
         };
         out.push((name, version, path, missing));
     }
+    // Visualiser audio capture: parec (pulseaudio-utils) or the PipeWire fallback pw-cat.
+    let mut capture = ("parec / pw-cat", String::new(), String::new(), true);
+    for (name, arg) in [("parec", "--version"), ("pw-cat", "--version")] {
+        let path = run_cmd("sh", &["-c", &format!("command -v {name}")])
+            .ok()
+            .filter(|(ok, _)| *ok)
+            .map(|(_, t)| t.trim().to_string())
+            .unwrap_or_default();
+        if path.is_empty() {
+            continue;
+        }
+        let ver = match run_cmd(name, &[arg]) {
+            Ok((true, t)) => first_version(&t),
+            _ => name.to_string(),
+        };
+        capture = ("parec / pw-cat", format!("{name} {ver}"), path, false);
+        break;
+    }
+    out.push(capture);
     out
 }
 
@@ -2578,7 +2597,7 @@ pub fn spawn_engine(volume: f32, repaint: Repaint) -> (Sender<Cmd>, Arc<Mutex<Sh
     (tx, shared)
 }
 
-// ---------------- visualiser (captures system audio via parec, Goertzel bands) ----------------
+// ---------------- visualiser (captures system audio via parec or pw-cat, Goertzel bands) ----------------
 
 pub struct VizData {
     pub levels: Vec<f32>,
@@ -2606,21 +2625,19 @@ pub fn spawn_viz() -> Arc<Mutex<VizData>> {
     }));
     let d = data.clone();
     std::thread::spawn(move || {
-        let child = Command::new("parec")
-            .args([
-                "-d",
-                "@DEFAULT_MONITOR@",
-                "--format=s16le",
-                "--rate=22050",
-                "--channels=1",
-                "--latency-msec=40",
-            ])
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn();
-        let Ok(mut child) = child else { return };
-        PAREC_PID.store(child.id(), SeqCst);
-        let Some(mut out) = child.stdout.take() else { return };
+        // Capture commands, tried in order. `parec` comes from pulseaudio-utils (works with
+        // PulseAudio and pipewire-pulse); `pw-cat` ships with PipeWire itself, so the visualiser
+        // still works on Ubuntu when pulseaudio-utils is not installed.
+        let attempts: [(&str, &[&str]); 2] = [
+            (
+                "parec",
+                &["-d", "@DEFAULT_MONITOR@", "--format=s16le", "--rate=22050", "--channels=1", "--latency-msec=40"],
+            ),
+            (
+                "pw-cat",
+                &["--record", "--raw", "--rate", "22050", "--channels", "1", "--format", "s16", "--target", "@DEFAULT_MONITOR@", "-"],
+            ),
+        ];
         const N: usize = 1024;
         const FS: f32 = 22050.0;
         let mut buf = [0u8; N * 2];
@@ -2635,32 +2652,60 @@ pub fn spawn_viz() -> Arc<Mutex<VizData>> {
             .map(|i| 50.0 * (8000.0f32 / 50.0).powf(i as f32 / (BANDS as f32 - 1.0)))
             .collect();
         let mut peak = 0.45f32;
-        loop {
-            if out.read_exact(&mut buf).is_err() {
+        'capture: loop {
+            let mut any_started = false;
+            for (bin, args) in attempts {
+                let Ok(mut child) = Command::new(bin)
+                    .args(args)
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::piped())
+                    .stderr(Stdio::null())
+                    .spawn()
+                else {
+                    continue;
+                };
+                any_started = true;
+                PAREC_PID.store(child.id(), SeqCst);
+                let Some(mut out) = child.stdout.take() else {
+                    let _ = child.kill();
+                    continue;
+                };
+                let mut got_data = false;
+                while out.read_exact(&mut buf).is_ok() {
+                    got_data = true;
+                    for (i, s) in samples.iter_mut().enumerate() {
+                        *s = i16::from_le_bytes([buf[2 * i], buf[2 * i + 1]]) as f32 / 32768.0 * win[i];
+                    }
+                    let mut mx = 0.0f32;
+                    for (i, &f) in freqs.iter().enumerate() {
+                        let a = goertzel(&samples, f, FS);
+                        let db = 20.0 * (a + 1e-7).log10();
+                        let v = ((db + 72.0) / 52.0).clamp(0.0, 1.0) * (0.85 + 0.3 * i as f32 / BANDS as f32);
+                        raw[i] = v;
+                        mx = mx.max(v);
+                    }
+                    peak = (peak * 0.992).max(mx).max(0.45);
+                    for v in raw.iter_mut() {
+                        *v = (*v / peak).clamp(0.0, 1.0);
+                    }
+                    let mut g = d.lock().unwrap();
+                    g.levels = raw.to_vec();
+                    g.updated = Instant::now();
+                    g.live = true;
+                }
+                let _ = child.kill();
+                d.lock().unwrap().live = false;
+                // This capture tool worked until the stream ended; do not fall through to the next one.
+                if got_data {
+                    break 'capture;
+                }
+            }
+            if !any_started {
                 break;
             }
-            for (i, s) in samples.iter_mut().enumerate() {
-                *s = i16::from_le_bytes([buf[2 * i], buf[2 * i + 1]]) as f32 / 32768.0 * win[i];
-            }
-            let mut mx = 0.0f32;
-            for (i, &f) in freqs.iter().enumerate() {
-                let a = goertzel(&samples, f, FS);
-                let db = 20.0 * (a + 1e-7).log10();
-                let v = ((db + 72.0) / 52.0).clamp(0.0, 1.0) * (0.85 + 0.3 * i as f32 / BANDS as f32);
-                raw[i] = v;
-                mx = mx.max(v);
-            }
-            peak = (peak * 0.992).max(mx).max(0.45);
-            for v in raw.iter_mut() {
-                *v = (*v / peak).clamp(0.0, 1.0);
-            }
-            let mut g = d.lock().unwrap();
-            g.levels = raw.to_vec();
-            g.updated = Instant::now();
-            g.live = true;
+            // All capture tools started but gave no audio: retry shortly instead of spinning.
+            std::thread::sleep(Duration::from_millis(500));
         }
-        let _ = child.kill();
-        d.lock().unwrap().live = false;
     });
     data
 }

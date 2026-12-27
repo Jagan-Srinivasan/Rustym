@@ -28,7 +28,7 @@ Screenshot
 - Search, a Home page with trending songs, and recently played
 - Local playlists stored on your machine
 - Live audio **visualiser** (Bars, Mirror, Radial)
-- 6 themes: Crimson, Ocean, Emerald, Violet, Sunset, Snow
+- 7 themes: Crimson (default), Ocean, Emerald, Violet, Sunset, Snow, Midnight
 - **Close to tray on every desktop** — the window is truly closed (X11 *and* Wayland, any DE/WM) while the
   music, tray icon and media keys keep running; `rustym --show / --toggle / --play-pause / --next / --prev / --quit` control it
 - **Liked songs saved locally** — the Liked page opens instantly and works offline; it refreshes in the background
@@ -76,7 +76,7 @@ Runtime dependency names baked into the packages (checked per distro):
 | codecs/EQ | `ffmpeg` | `ffmpeg-free` | `ffmpeg` |
 | sign-in helper | `libgtk-3-0`, `libwebkit2gtk-4.1-0` | `gtk3`, `webkit2gtk4.1` | `gtk3`, `webkit2gtk-4.1` |
 | desktop integration | `xdg-utils` | `xdg-utils` | `xdg-utils` |
-| visualiser | `pulseaudio-utils` (recommended to install) | `pulseaudio-utils` | `libpulse` |
+| visualiser | `pulseaudio-utils \| pipewire-bin` (uses `parec`, falls back to `pw-cat`) | `pulseaudio-utils` | `libpulse` |
 | JS for yt-dlp | `deno` (Recommends) | — | `deno` (optdepends) |
 
 ## Dependencies at a glance
@@ -87,7 +87,7 @@ Runtime dependency names baked into the packages (checked per distro):
 | **yt-dlp** | `yt-dlp` | release binary (apt's is stale) | `yt-dlp` | resolves streams and search |
 | **ffmpeg** | `ffmpeg` | `ffmpeg` | `ffmpeg-free` | pitch / equaliser / reverb / normalisation |
 | **deno** | `deno yt-dlp-ejs` | deno.land installer | `deno` | JS runtime yt-dlp needs for YouTube |
-| **parec** | `libpulse` | `pulseaudio-utils` | `pulseaudio-utils` | visualiser (PipeWire via `pipewire-pulse`) |
+| **audio capture** | `libpulse` | `pulseaudio-utils` or the built-in PipeWire fallback | `pulseaudio-utils` or the built-in PipeWire fallback | visualiser: uses `parec`, falls back to `pw-cat` (ships with PipeWire) |
 | **WebKitGTK 4.1 + GTK3** | `webkit2gtk-4.1 gtk3` | `libwebkit2gtk-4.1-dev libgtk-3-dev` | `webkit2gtk4.1-devel gtk3-devel` | in-app Google sign-in (build time) |
 | **Fonts** | `noto-fonts noto-fonts-cjk` | `fonts-noto-core fonts-noto-cjk` | `google-noto-sans-fonts` | Indic / Arabic / CJK titles |
 | **Rust 1.85+** | `rust` | rustup | `rust` or rustup | build from source |
